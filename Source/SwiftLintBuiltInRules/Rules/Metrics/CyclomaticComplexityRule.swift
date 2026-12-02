@@ -10,6 +10,20 @@ struct CyclomaticComplexityRule: Rule {
         identifier: "cyclomatic_complexity",
         name: "Cyclomatic Complexity",
         description: "Complexity of function bodies should be limited.",
+        rationale: """
+            The initial complexity of each function or initializer is 1.
+            Each condition, short-circuit operator (`&&`, `||`, `??`), ternary expression, and `try?` adds 1.
+            Optional chains and conditional casts (`as?`) do not increase the complexity.
+
+            SwiftLint counts an optional binding and its direct `try?` initializer as one decision.
+            For a syntactically irrefutable `case` pattern, only the initializer can increase the complexity.
+
+            In a `switch`, the patterns in one `case` count as one outcome.
+            A case that contains only `fallthrough` shares an outcome with the next case.
+            For `case _ where flag`, SwiftLint counts only `flag`.
+            For N outcomes, SwiftLint adds `max(0, N - 1)`.
+            With `ignores_case_statements: true`, SwiftLint ignores case dispatch but counts `where` conditions.
+            """,
         kind: .metrics,
         nonTriggeringExamples: #examples([
             """
@@ -94,7 +108,7 @@ private extension CyclomaticComplexityRule {
         }
 
         private func validate(body: CodeBlockSyntax, violationToken: TokenSyntax) {
-            let complexity = ComplexityVisitor(
+            let complexity = 1 + ComplexityVisitor(
                 ignoresCaseStatements: configuration.ignoresCaseStatements
             ).walk(tree: body, handler: \.complexity)
 
@@ -113,6 +127,12 @@ private extension CyclomaticComplexityRule {
         }
     }
 
+    private enum CaseBody {
+        case empty
+        case fallthroughOnly
+        case other
+    }
+
     private class ComplexityVisitor: SyntaxVisitor {
         private(set) var complexity = 0
         let ignoresCaseStatements: Bool
@@ -122,15 +142,25 @@ private extension CyclomaticComplexityRule {
             super.init(viewMode: .sourceAccurate)
         }
 
-        override func visitPost(_: ForStmtSyntax) {
+        override func visitPost(_ node: ForStmtSyntax) {
+            complexity += 1
+            if node.caseKeyword != nil, !isIrrefutable(node.pattern) {
+                complexity += 1
+            }
+        }
+
+        override func visitPost(_ node: ConditionElementSyntax) {
+            if case let .matchingPattern(match) = node.condition, isIrrefutable(match.pattern) {
+                return
+            }
+            if case let .optionalBinding(binding) = node.condition,
+               binding.initializer?.value.isOptionalTry() == true {
+                return
+            }
             complexity += 1
         }
 
-        override func visitPost(_: IfExprSyntax) {
-            complexity += 1
-        }
-
-        override func visitPost(_: GuardStmtSyntax) {
+        override func visitPost(_: WhereClauseSyntax) {
             complexity += 1
         }
 
@@ -138,24 +168,32 @@ private extension CyclomaticComplexityRule {
             complexity += 1
         }
 
-        override func visitPost(_: WhileStmtSyntax) {
-            complexity += 1
-        }
-
         override func visitPost(_: CatchClauseSyntax) {
             complexity += 1
         }
 
-        override func visitPost(_: SwitchCaseSyntax) {
+        override func visitPost(_ node: SwitchExprSyntax) {
             if !ignoresCaseStatements {
-                complexity += 1
+                complexity += max(0, switchOutcomes(in: node.cases).count - 1)
             }
         }
 
-        override func visitPost(_: FallThroughStmtSyntax) {
-            // Switch complexity is reduced by `fallthrough` cases
-            if !ignoresCaseStatements {
-                complexity -= 1
+        override func visitPost(_ node: BinaryOperatorExprSyntax) {
+            switch node.operator.text {
+            case "&&", "||", "??":
+                complexity += 1
+            default:
+                break
+            }
+        }
+
+        override func visitPost(_: UnresolvedTernaryExprSyntax) {
+            complexity += 1
+        }
+
+        override func visitPost(_ node: TryExprSyntax) {
+            if node.questionOrExclamationMark?.tokenKind == .postfixQuestionMark {
+                complexity += 1
             }
         }
 
@@ -165,6 +203,132 @@ private extension CyclomaticComplexityRule {
 
         override func visit(_: InitializerDeclSyntax) -> SyntaxVisitorContinueKind {
             .skipChildren
+        }
+
+        override func visit(_ node: IfConfigClauseSyntax) -> SyntaxVisitorContinueKind {
+            if let elements = node.elements {
+                walk(elements)
+            }
+            return .skipChildren
+        }
+
+        override func visit(_: MemberBlockSyntax) -> SyntaxVisitorContinueKind {
+            .skipChildren
+        }
+
+        override func visit(_: AccessorBlockSyntax) -> SyntaxVisitorContinueKind {
+            .skipChildren
+        }
+
+        private func switchOutcomes(
+            in cases: SwitchCaseListSyntax,
+            incomingFallthrough: Bool = false
+        ) -> (count: Int, fallsThrough: Bool) {
+            var count = 0
+            var fallsThrough = incomingFallthrough
+            for element in cases {
+                if let branch = element.as(SwitchCaseSyntax.self) {
+                    if !fallsThrough,
+                       case let .case(label) = branch.label,
+                       label.caseItems.allSatisfy({ $0.whereClause != nil && isIrrefutable($0.pattern) }) {
+                        continue
+                    }
+                    let bodies = caseBodies(in: branch.statements)
+                    fallsThrough = bodies.contains(.fallthroughOnly)
+                    if bodies != [.fallthroughOnly] {
+                        count += 1
+                    }
+                } else if let directive = element.as(IfConfigDeclSyntax.self) {
+                    let outcomes = switchOutcomes(in: directive, incomingFallthrough: fallsThrough)
+                    count += outcomes.count
+                    fallsThrough = outcomes.fallsThrough
+                }
+            }
+            return (count, fallsThrough)
+        }
+
+        private func switchOutcomes(
+            in directive: IfConfigDeclSyntax,
+            incomingFallthrough: Bool
+        ) -> (count: Int, fallsThrough: Bool) {
+            var count = 0
+            var fallsThrough = incomingFallthrough && directive.clauses.last?.poundKeyword.tokenKind != .poundElse
+            for clause in directive.clauses {
+                let cases = clause.elements?.as(SwitchCaseListSyntax.self) ?? []
+                let outcomes = switchOutcomes(in: cases, incomingFallthrough: incomingFallthrough)
+                count += outcomes.count
+                fallsThrough = fallsThrough || outcomes.fallsThrough
+            }
+            return (count, fallsThrough)
+        }
+
+        private func caseBodies(
+            in statements: CodeBlockItemListSyntax,
+            startingWith initial: Set<CaseBody> = [.empty]
+        ) -> Set<CaseBody> {
+            var bodies = initial
+            for statement in statements {
+                if let directive = statement.item.as(IfConfigDeclSyntax.self) {
+                    let hasElse = directive.clauses.last?.poundKeyword.tokenKind == .poundElse
+                    var alternatives: Set<CaseBody> = hasElse ? [] : bodies
+                    for clause in directive.clauses {
+                        let items = clause.elements?.as(CodeBlockItemListSyntax.self) ?? []
+                        alternatives.formUnion(caseBodies(in: items, startingWith: bodies))
+                    }
+                    bodies = alternatives
+                } else if statement.item.is(FallThroughStmtSyntax.self) {
+                    bodies = Set(bodies.map { $0 == .empty ? .fallthroughOnly : .other })
+                } else {
+                    return [.other]
+                }
+            }
+            return bodies
+        }
+
+        private func isIrrefutable(_ pattern: PatternSyntax) -> Bool {
+            switch pattern.as(PatternSyntaxEnum.self) {
+            case .identifierPattern, .wildcardPattern:
+                return true
+            case .valueBindingPattern(let binding):
+                return isIrrefutable(binding.pattern)
+            case .tuplePattern(let tuple):
+                return tuple.elements.allSatisfy { isIrrefutable($0.pattern) }
+            case .expressionPattern(let expressionPattern):
+                return isIrrefutable(expressionPattern.expression)
+            default:
+                return false
+            }
+        }
+
+        private func isIrrefutable(_ expression: ExprSyntax) -> Bool {
+            switch expression.as(ExprSyntaxEnum.self) {
+            case .discardAssignmentExpr:
+                return true
+            case .patternExpr(let pattern):
+                return isIrrefutable(pattern.pattern)
+            case .tupleExpr(let tuple):
+                return tuple.elements.allSatisfy { isIrrefutable($0.expression) }
+            default:
+                return false
+            }
+        }
+    }
+}
+
+private extension ExprSyntax {
+    func isOptionalTry(inSequence: Bool = false) -> Bool {
+        switch `as`(ExprSyntaxEnum.self) {
+        case .tryExpr(let attempt):
+            return attempt.questionOrExclamationMark?.tokenKind == .postfixQuestionMark
+                || attempt.expression.isOptionalTry(inSequence: inSequence)
+        case .awaitExpr(let awaitExpression):
+            return awaitExpression.expression.isOptionalTry(inSequence: inSequence)
+        case .sequenceExpr(let sequence):
+            return sequence.elements.first?.isOptionalTry(inSequence: true) == true
+        case .tupleExpr(let tuple) where !inSequence:
+            return tuple.elements.onlyElement?.expression.isOptionalTry() == true
+        default:
+            return false
         }
     }
 }

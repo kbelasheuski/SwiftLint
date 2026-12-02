@@ -4,7 +4,11 @@
 
 ### Breaking
 
-* None.
+* Change how SwiftLint calculates `cyclomatic_complexity`.
+  The warning and error limits stay the same.
+  Complexity scores can increase or decrease. SwiftLint can show
+  violations again if their scores change.  
+  [Kiryl Belasheuski](https://github.com/kbelasheuski)
 
 ### Experimental
 
