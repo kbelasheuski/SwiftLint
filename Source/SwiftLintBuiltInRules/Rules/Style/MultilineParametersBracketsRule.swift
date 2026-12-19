@@ -111,23 +111,7 @@ struct MultilineParametersBracketsRule: OptInRule {
                 return []
             }
 
-            let parameters = substructure.substructure.filter { $0.declarationKind == .varParameter }
-            let parameterBodies = parameters.compactMap { $0.content(in: file) }
-            let parametersNewlineCount = parameterBodies.map { body in
-                body.countOccurrences(of: "\n")
-            }.reduce(0, +)
-            let declarationNewlineCount = functionName.countOccurrences(of: "\n")
-            let isMultiline = declarationNewlineCount > parametersNewlineCount
-
-            if isMultiline, parameters.isNotEmpty {
-                if let openingBracketViolation = openingBracketViolation(parameters: parameters, file: file) {
-                    violations.append(openingBracketViolation)
-                }
-
-                if let closingBracketViolation = closingBracketViolation(parameters: parameters, file: file) {
-                    violations.append(closingBracketViolation)
-                }
-            }
+            violations = bracketViolations(in: substructure, named: functionName, file: file)
         }
 
         // find violations at deeper levels
@@ -136,6 +120,23 @@ struct MultilineParametersBracketsRule: OptInRule {
         }
 
         return violations
+    }
+
+    private func bracketViolations(
+        in substructure: SourceKittenDictionary, named functionName: String, file: SwiftLintFile
+    ) -> [StyleViolation] {
+        let parameters = substructure.substructure.filter { $0.declarationKind == .varParameter }
+        let parameterBodies = parameters.compactMap { $0.content(in: file) }
+        let parametersNewlineCount = parameterBodies.map { body in
+            body.countOccurrences(of: "\n")
+        }.reduce(0, +)
+        let declarationNewlineCount = functionName.countOccurrences(of: "\n")
+        let isMultiline = declarationNewlineCount > parametersNewlineCount
+        guard isMultiline, parameters.isNotEmpty else { return [] }
+        return [
+            openingBracketViolation(parameters: parameters, file: file),
+            closingBracketViolation(parameters: parameters, file: file),
+        ].compactMap(\.self)
     }
 
     private func openingBracketViolation(parameters: [SourceKittenDictionary],

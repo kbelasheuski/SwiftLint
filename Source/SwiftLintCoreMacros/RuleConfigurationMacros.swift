@@ -4,7 +4,6 @@ import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
 
 enum AutoConfigParser: MemberMacro {
-    // swiftlint:disable:next function_body_length
     static func expansion(
         of _: AttributeSyntax,
         providingMembersOf declaration: some DeclGroupSyntax,
@@ -21,29 +20,8 @@ enum AutoConfigParser: MemberMacro {
             return []
         }
         let ruleName = String(name.dropLast("Configuration".count)) + "Rule"
-        var annotatedVarDecls = configuration.memberBlock.members
-            .compactMap {
-                if let varDecl = $0.decl.as(VariableDeclSyntax.self),
-                   let annotation = varDecl.configurationElementAnnotation {
-                    return (varDecl, annotation)
-                }
-                return nil
-            }
-        let firstIndexWithoutKey = annotatedVarDecls
-            .partition { _, annotation in
-                if case let .argumentList(arguments) = annotation.arguments {
-                    return arguments.contains {
-                           $0.label?.text == "inline"
-                        && $0.expression.as(BooleanLiteralExprSyntax.self)?.literal.text == "true"
-                    }
-                }
-                return false
-            }
-        let elementNames = annotatedVarDecls.compactMap {
-            $0.0.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
-        }
-        let nonInlinedOptions = elementNames[..<firstIndexWithoutKey]
-        var inlinedOptions = elementNames[firstIndexWithoutKey...]
+        let (nonInlinedOptions, inlineNames) = configurationOptions(in: configuration)
+        var inlinedOptions = inlineNames
         let isSeverityBased = configuration.inheritanceClause?.inheritedTypes.contains {
             $0.type.as(IdentifierTypeSyntax.self)?.name.text == "SeverityBasedRuleConfiguration"
         }
@@ -54,7 +32,17 @@ enum AutoConfigParser: MemberMacro {
                 context.diagnose(SwiftLintCoreMacroError.severityBasedWithoutProperty.diagnose(at: configuration.name))
             }
         }
-        let applyMethod = DeclSyntax(
+        let applyMethod = try makeApplyMethod(nonInlinedOptions: nonInlinedOptions, inlinedOptions: inlinedOptions)
+        if configuration.genericParameterClause?.parameters.contains(where: { $0.name.text == "Parent" }) == true {
+            return [applyMethod]
+        }
+        return [DeclSyntax("typealias Parent = \(raw: ruleName)")] + [applyMethod]
+    }
+
+    private static func makeApplyMethod(
+        nonInlinedOptions: ArraySlice<String>, inlinedOptions: ArraySlice<String>
+    ) throws -> DeclSyntax {
+        DeclSyntax(
             try FunctionDeclSyntax("mutating func apply(configuration: Any) throws(SwiftLintCore.Issue)") {
                 for option in nonInlinedOptions {
                     """
@@ -100,10 +88,36 @@ enum AutoConfigParser: MemberMacro {
                 """
             }
         )
-        if configuration.genericParameterClause?.parameters.contains(where: { $0.name.text == "Parent" }) == true {
-            return [applyMethod]
+    }
+
+    private static func isInlined(_ annotation: AttributeSyntax) -> Bool {
+        if case let .argumentList(arguments) = annotation.arguments {
+            return arguments.contains {
+                   $0.label?.text == "inline"
+                && $0.expression.as(BooleanLiteralExprSyntax.self)?.literal.text == "true"
+            }
         }
-        return [DeclSyntax("typealias Parent = \(raw: ruleName)")] + [applyMethod]
+        return false
+    }
+
+    private static func configurationOptions(
+        in configuration: StructDeclSyntax
+    ) -> (ArraySlice<String>, ArraySlice<String>) {
+        var annotatedVarDecls = configuration.memberBlock.members
+            .compactMap {
+                if let varDecl = $0.decl.as(VariableDeclSyntax.self),
+                   let annotation = varDecl.configurationElementAnnotation {
+                    return (varDecl, annotation)
+                }
+                return nil
+            }
+        let firstIndexWithoutKey = annotatedVarDecls
+            .partition { isInlined($0.1) }
+        let elementNames = annotatedVarDecls.compactMap {
+            $0.0.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
+        }
+        let nonInlinedOptions = elementNames[..<firstIndexWithoutKey]
+        return (nonInlinedOptions, elementNames[firstIndexWithoutKey...])
     }
 }
 

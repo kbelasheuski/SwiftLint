@@ -154,12 +154,13 @@ package extension Configuration {
                     throw Issue.genericWarning("Remote configs are not allowed to reference local configs.")
                 }
                 let existingVertex = findPossiblyExistingVertex(sameAs: referencedVertex)
-                let existingVertexCopy = existingVertex.map { $0.copy(withNewRootDirectory: rootDirectory.filepath) }
+                let target = existingVertex.map { $0.copy(withNewRootDirectory: rootDirectory.filepath) }
+                    ?? referencedVertex
 
                 edges.insert(
                     type == .childConfig
-                        ? Edge(parent: vertex, child: existingVertexCopy ?? referencedVertex)
-                        : Edge(parent: existingVertexCopy ?? referencedVertex, child: vertex)
+                        ? Edge(parent: vertex, child: target)
+                        : Edge(parent: target, child: vertex)
                 )
 
                 if existingVertex == nil {

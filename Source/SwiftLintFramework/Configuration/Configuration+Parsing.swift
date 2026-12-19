@@ -51,6 +51,7 @@ extension Configuration {
         cachePath: String? = nil
     ) throws {
         func defaultStringArray(_ object: Any?) -> [String] { [String].array(of: object) ?? [] }
+        func value<T>(_ key: Key, default fallback: T) -> T { dict[key.rawValue] as? T ?? fallback }
 
         // Use either the new 'opt_in_rules' or fallback to the deprecated 'enabled_rules'
         let optInRules = defaultStringArray(dict[Key.optInRules.rawValue] ?? dict[Key.enabledRules.rawValue])
@@ -104,17 +105,17 @@ extension Configuration {
             excludedPaths: defaultStringArray(dict[Key.excluded.rawValue]).map { $0.url(relativeTo: location) },
             indentation: Self.getIndentationLogIfInvalid(from: dict),
             warningThreshold: dict[Key.warningThreshold.rawValue] as? Int,
-            reporter: dict[Key.reporter.rawValue] as? String ?? XcodeReporter.identifier,
+            reporter: value(.reporter, default: XcodeReporter.identifier),
             cachePath: cachePath ?? dict[Key.cachePath.rawValue] as? String,
             pinnedVersion: dict[Key.swiftlintVersion.rawValue].map { ($0 as? String) ?? String(describing: $0) },
-            allowZeroLintableFiles: dict[Key.allowZeroLintableFiles.rawValue] as? Bool ?? false,
-            strict: dict[Key.strict.rawValue] as? Bool ?? false,
-            lenient: dict[Key.lenient.rawValue] as? Bool ?? false,
+            allowZeroLintableFiles: value(.allowZeroLintableFiles, default: false),
+            strict: value(.strict, default: false),
+            lenient: value(.lenient, default: false),
             baseline: (dict[Key.baseline.rawValue] as? String)?
                 .url(relativeTo: location, directoryHint: .notDirectory),
             writeBaseline: (dict[Key.writeBaseline.rawValue] as? String)?
                 .url(relativeTo: location, directoryHint: .notDirectory),
-            checkForUpdates: dict[Key.checkForUpdates.rawValue] as? Bool ?? false
+            checkForUpdates: value(.checkForUpdates, default: false)
         )
     }
 

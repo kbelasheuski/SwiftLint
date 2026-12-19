@@ -32,27 +32,31 @@ public struct SeverityLevelsConfiguration<Parent: Rule>: RuleConfiguration, Inli
             warning = configurationArray[0]
             error = (configurationArray.count > 1) ? configurationArray[1] : nil
         } else if let configDict = configuration as? [String: Any?] {
-            let warningValue = configDict[$warning.key]
-            if let warningValue {
-                if let warning = warningValue as? Int {
-                    self.warning = warning
-                } else {
-                    throw .invalidConfiguration(ruleID: Parent.identifier)
-                }
-            }
-            if let errorValue = configDict[$error.key] {
-                if errorValue == nil {
-                    error = nil
-                } else if let error = errorValue as? Int {
-                    self.error = error
-                } else {
-                    throw .invalidConfiguration(ruleID: Parent.identifier)
-                }
-            } else if warningValue != nil {
-                error = nil
-            }
+            try applyThresholds(configDict)
         } else {
             throw .nothingApplied(ruleID: Parent.identifier)
+        }
+    }
+
+    private mutating func applyThresholds(_ configDict: [String: Any?]) throws(Issue) {
+        let warningValue = configDict[$warning.key]
+        if let warningValue {
+            if let warning = warningValue as? Int {
+                self.warning = warning
+            } else {
+                throw .invalidConfiguration(ruleID: Parent.identifier)
+            }
+        }
+        if let errorValue = configDict[$error.key] {
+            if errorValue == nil {
+                error = nil
+            } else if let error = errorValue as? Int {
+                self.error = error
+            } else {
+                throw .invalidConfiguration(ruleID: Parent.identifier)
+            }
+        } else if warningValue != nil {
+            error = nil
         }
     }
 }

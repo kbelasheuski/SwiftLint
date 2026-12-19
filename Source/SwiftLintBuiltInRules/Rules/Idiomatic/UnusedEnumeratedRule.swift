@@ -136,20 +136,15 @@ private extension UnusedEnumeratedRule {
                 return
             }
 
-            let firstTokenIsUnderscore = firstElement.isUnderscore
-            let lastTokenIsUnderscore = secondElement.isUnderscore
-            guard firstTokenIsUnderscore || lastTokenIsUnderscore else {
-                return
+            if firstElement.isUnderscore {
+                addViolation(zeroPosition: firstElement.positionAfterSkippingLeadingTrivia, onePosition: nil)
+            } else if secondElement.isUnderscore {
+                addViolation(zeroPosition: nil, onePosition: secondElement.positionAfterSkippingLeadingTrivia)
             }
-
-            addViolation(
-                zeroPosition: firstTokenIsUnderscore ? firstElement.positionAfterSkippingLeadingTrivia : nil,
-                onePosition: firstTokenIsUnderscore ? nil : secondElement.positionAfterSkippingLeadingTrivia
-            )
         }
 
         override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
-            guard node.isEnumerated,
+            guard let enumeratedPosition = node.enumeratedPosition,
                   let parent = node.parent,
                   parent.as(MemberAccessExprSyntax.self)?.declName.baseName.text != "filter",
                   let parentCall = parent.parent?.as(FunctionCallExprSyntax.self),
@@ -159,25 +154,8 @@ private extension UnusedEnumeratedRule {
             }
 
             if let parameterClause = trailingClosure.signature?.parameterClause {
-                guard let parameterClause = parameterClause.as(ClosureShorthandParameterListSyntax.self),
-                      parameterClause.count == 2,
-                      let firstElement = parameterClause.first,
-                      let secondElement = parameterClause.last
-                else {
-                    return .visitChildren
-                }
-
-                let firstTokenIsUnderscore = firstElement.isUnderscore
-                let lastTokenIsUnderscore = secondElement.isUnderscore
-                guard firstTokenIsUnderscore || lastTokenIsUnderscore else {
-                    return .visitChildren
-                }
-
-                addViolation(
-                    zeroPosition: firstTokenIsUnderscore ? firstElement.positionAfterSkippingLeadingTrivia : nil,
-                    onePosition: firstTokenIsUnderscore ? nil : secondElement.positionAfterSkippingLeadingTrivia
-                )
-            } else if let enumeratedPosition = node.enumeratedPosition {
+                checkExplicitParameters(parameterClause)
+            } else {
                 pendingClosure = PendingClosure(
                     id: trailingClosure.id,
                     enumeratedPosition: enumeratedPosition,
@@ -186,6 +164,21 @@ private extension UnusedEnumeratedRule {
             }
 
             return .visitChildren
+        }
+
+        private func checkExplicitParameters(_ clause: ClosureSignatureSyntax.ParameterClause) {
+            guard let parameterClause = clause.as(ClosureShorthandParameterListSyntax.self),
+                  parameterClause.count == 2,
+                  let firstElement = parameterClause.first,
+                  let secondElement = parameterClause.last
+            else {
+                return
+            }
+            if firstElement.isUnderscore {
+                addViolation(zeroPosition: firstElement.positionAfterSkippingLeadingTrivia, onePosition: nil)
+            } else if secondElement.isUnderscore {
+                addViolation(zeroPosition: nil, onePosition: secondElement.positionAfterSkippingLeadingTrivia)
+            }
         }
 
         override func visit(_ node: ClosureExprSyntax) -> SyntaxVisitorContinueKind {

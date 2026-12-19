@@ -105,43 +105,44 @@ private extension IncompatibleConcurrencyAnnotationRule {
 
 private func preconcurrencyRequired(for syntax: some WithModifiersSyntax & WithAttributesSyntax,
                                     with globalActors: Set<String>) -> Bool {
-        guard syntax.isPublic, !syntax.isPreconcurrency else {
-            return false
-        }
+    guard syntax.isPublic, !syntax.isPreconcurrency else {
+        return false
+    }
 
-        // Check attributes for global actors.
-        let attributeNames = syntax.attributes.compactMap { $0.as(AttributeSyntax.self)?.attributeNameText }
-        var required = globalActors.intersection(attributeNames).isNotEmpty
-        if required { return true }
+    // Check attributes for global actors.
+    let attributeNames = syntax.attributes.compactMap { $0.as(AttributeSyntax.self)?.attributeNameText }
+    if !globalActors.isDisjoint(with: attributeNames) || hasSendableRequirement(syntax) {
+        return true
+    }
+    let visitor = SendableTypeVisitor(globalActors: globalActors)
+    let (parameters, returnType) = signatureTypes(of: syntax)
+    if let parameters, parameters.contains(where: { visitor.walk(tree: $0, handler: \.found) }) {
+        return true
+    }
+    return returnType.map { visitor.walk(tree: $0, handler: \.found) } ?? false
+}
 
-        // Check generic type constraints for `@Sendable`.
-        if let whereClause = syntax.asProtocol((any WithGenericParametersSyntax).self)?.genericWhereClause {
-            required = required || whereClause.requirements.contains { requirement in
-                if case let .conformanceRequirement(conformance) = requirement.requirement {
-                    return conformance.rightType.isSendable
-                }
-                return false
-            }
-            if required { return true }
-        }
+private func signatureTypes(of syntax: some SyntaxProtocol) -> (FunctionParameterListSyntax?, TypeSyntax?) {
+    if let function = syntax.as(FunctionDeclSyntax.self) {
+        return (function.signature.parameterClause.parameters, function.signature.returnClause?.type)
+    }
+    if let initializer = syntax.as(InitializerDeclSyntax.self) {
+        return (initializer.signature.parameterClause.parameters, nil)
+    }
+    if let subscriptDecl = syntax.as(SubscriptDeclSyntax.self) {
+        return (subscriptDecl.parameterClause.parameters, subscriptDecl.returnClause.type)
+    }
+    return (nil, nil)
+}
 
-        // Check parameters for `@Sendable` and global actors.
-        let parameterClause = syntax.as(FunctionDeclSyntax.self)?.signature.parameterClause
-            ?? syntax.as(InitializerDeclSyntax.self)?.signature.parameterClause
-            ?? syntax.as(SubscriptDeclSyntax.self)?.parameterClause
-        let visitor = SendableTypeVisitor(globalActors: globalActors)
-        if let parameterClause {
-            required = required || parameterClause.parameters.contains { visitor.walk(tree: $0, handler: \.found) }
-            if required { return true }
+private func hasSendableRequirement(_ syntax: some SyntaxProtocol) -> Bool {
+    let clause = syntax.asProtocol((any WithGenericParametersSyntax).self)?.genericWhereClause
+    return clause?.requirements.contains { requirement in
+        if case let .conformanceRequirement(conformance) = requirement.requirement {
+            return conformance.rightType.isSendable
         }
-
-        // Check return types for `@Sendable` and global actors.
-        let returnType = syntax.as(FunctionDeclSyntax.self)?.signature.returnClause?.type
-            ?? syntax.as(SubscriptDeclSyntax.self)?.returnClause.type
-        if let returnType {
-            required = required || visitor.walk(tree: returnType, handler: \.found)
-        }
-        return required
+        return false
+    } == true
 }
 
 private extension WithAttributesSyntax where Self: WithModifiersSyntax {

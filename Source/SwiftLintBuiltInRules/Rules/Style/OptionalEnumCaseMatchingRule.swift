@@ -192,10 +192,7 @@ private extension OptionalEnumCaseMatchingRule {
 
     final class Rewriter: ViolationsSyntaxRewriter<ConfigurationType> {
         override func visit(_ node: SwitchCaseItemSyntax) -> SwitchCaseItemSyntax {
-            guard
-                let pattern = node.pattern.as(ExpressionPatternSyntax.self),
-                pattern.expression.is(OptionalChainingExprSyntax.self) || pattern.expression.is(TupleExprSyntax.self)
-            else {
+            guard let pattern = node.pattern.as(ExpressionPatternSyntax.self) else {
                 return super.visit(node)
             }
 
@@ -210,20 +207,7 @@ private extension OptionalEnumCaseMatchingRule {
                 return super.visit(newNode)
             }
             if let expression = pattern.expression.as(TupleExprSyntax.self) {
-                var newExpression = expression
-                for element in expression.elements {
-                    guard
-                        let optionalChainingExpression = element.expression.as(OptionalChainingExprSyntax.self),
-                        !optionalChainingExpression.expression.isDiscardAssignmentOrBoolLiteral
-                    else {
-                        continue
-                    }
-                    numberOfCorrections += 1
-                    let newElement = element.with(\.expression, optionalChainingExpression.expression)
-                    if let index = expression.elements.index(of: element) {
-                        newExpression.elements = newExpression.elements.with(\.[index], newElement)
-                    }
-                }
+                let newExpression = removingOptionalMarkers(in: expression)
 
                 let newPattern = PatternSyntax(pattern.with(\.expression, ExprSyntax(newExpression)))
                 let newNode = node.with(\.pattern, newPattern)
@@ -231,6 +215,24 @@ private extension OptionalEnumCaseMatchingRule {
             }
 
             return super.visit(node)
+        }
+
+        private func removingOptionalMarkers(in expression: TupleExprSyntax) -> TupleExprSyntax {
+            var newExpression = expression
+            for element in expression.elements {
+                guard
+                    let optionalChainingExpression = element.expression.as(OptionalChainingExprSyntax.self),
+                    !optionalChainingExpression.expression.isDiscardAssignmentOrBoolLiteral
+                else {
+                    continue
+                }
+                numberOfCorrections += 1
+                let newElement = element.with(\.expression, optionalChainingExpression.expression)
+                if let index = expression.elements.index(of: element) {
+                    newExpression.elements = newExpression.elements.with(\.[index], newElement)
+                }
+            }
+            return newExpression
         }
     }
 }

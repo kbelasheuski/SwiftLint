@@ -325,14 +325,7 @@ package struct LintOrAnalyzeCommand {
         let correctionsBuilder = CorrectionsBuilder()
         let files = try await configuration
             .visitLintableFiles(options: options, cache: nil, storage: storage) { linter in
-                if options.format {
-                    switch configuration.indentation {
-                    case .tabs:
-                        linter.format(useTabs: true, indentWidth: 4)
-                    case .spaces(let count):
-                        linter.format(useTabs: false, indentWidth: count)
-                    }
-                }
+                if options.format { format(linter, using: configuration.indentation) }
 
                 let corrections = linter.correct(using: storage)
                 if !corrections.isEmpty, !options.quiet {
@@ -369,6 +362,15 @@ package struct LintOrAnalyzeCommand {
                 collection.count != 1 ? "s" : ""
             }
             queuedPrintError("Done correcting \(files.count) file\(pluralSuffix(files))!")
+        }
+    }
+
+    private static func format(_ linter: CollectedLinter, using indentation: IndentationStyle) {
+        switch indentation {
+        case .tabs:
+            linter.format(useTabs: true, indentWidth: 4)
+        case .spaces(let count):
+            linter.format(useTabs: false, indentWidth: count)
         }
     }
 }

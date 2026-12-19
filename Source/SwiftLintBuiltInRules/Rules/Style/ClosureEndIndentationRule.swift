@@ -110,30 +110,7 @@ private extension ClosureEndIndentationRule {
 
             // Case: Closure as a labeled argument. e.g., `function(label: { ... })`
             if let labeledExpr = parent.as(LabeledExprSyntax.self) {
-                // Check if this is part of a function call where the first argument is on a new line
-                if let argList = labeledExpr.parent?.as(LabeledExprListSyntax.self),
-                   let functionCall = argList.parent?.as(FunctionCallExprSyntax.self),
-                   let firstArg = argList.first,
-                   let leftParen = functionCall.leftParen {
-                    // Get the location of the opening paren and first argument
-                    let leftParenLocation = locationConverter.location(
-                        for: leftParen.positionAfterSkippingLeadingTrivia
-                    )
-                    let firstArgLocation = locationConverter.location(
-                        for: firstArg.positionAfterSkippingLeadingTrivia
-                    )
-
-                    // If first argument is on the same line as the opening paren, don't apply the rule
-                    if leftParenLocation.line == firstArgLocation.line {
-                        return nil
-                    }
-                }
-
-                // The anchor is the start of the argument expression (including the label).
-                if let label = labeledExpr.label {
-                    return label.positionAfterSkippingLeadingTrivia
-                }
-                return labeledExpr.positionAfterSkippingLeadingTrivia
+                return anchor(for: labeledExpr)
             }
 
             // Case: Multiple trailing closures. e.g., `function { ... } another: { ... }`
@@ -142,19 +119,34 @@ private extension ClosureEndIndentationRule {
                 return multipleTrailingClosure.label.positionAfterSkippingLeadingTrivia
             }
 
-            // For closures on new lines after function calls
-            if let exprList = parent.as(ExprListSyntax.self),
-               exprList.count == 1,
-               exprList.parent?.as(FunctionCallExprSyntax.self) != nil {
-                // This is a closure on its own line after a function call like:
-                // foo(abc, 123)
-                // { _ in }
-                return closureNode.positionAfterSkippingLeadingTrivia
+            return closureNode.positionAfterSkippingLeadingTrivia
+        }
+
+        private func anchor(for labeledExpr: LabeledExprSyntax) -> AbsolutePosition? {
+            // Check if this is part of a function call where the first argument is on a new line
+            if let argList = labeledExpr.parent?.as(LabeledExprListSyntax.self),
+               let functionCall = argList.parent?.as(FunctionCallExprSyntax.self),
+               let firstArg = argList.first,
+               let leftParen = functionCall.leftParen {
+                // Get the location of the opening paren and first argument
+                let leftParenLocation = locationConverter.location(
+                    for: leftParen.positionAfterSkippingLeadingTrivia
+                )
+                let firstArgLocation = locationConverter.location(
+                    for: firstArg.positionAfterSkippingLeadingTrivia
+                )
+
+                // If first argument is on the same line as the opening paren, don't apply the rule
+                if leftParenLocation.line == firstArgLocation.line {
+                    return nil
+                }
             }
 
-            // Fallback for other cases (e.g., closure in an array literal).
-            // The anchor is the start of the parent syntax node.
-            return closureNode.positionAfterSkippingLeadingTrivia
+            // The anchor is the start of the argument expression (including the label).
+            if let label = labeledExpr.label {
+                return label.positionAfterSkippingLeadingTrivia
+            }
+            return labeledExpr.positionAfterSkippingLeadingTrivia
         }
 
         /// Recursively traverses a chain of expressions (e.g., member access or function calls)

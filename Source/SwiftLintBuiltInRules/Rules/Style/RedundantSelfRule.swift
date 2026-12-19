@@ -110,18 +110,7 @@ private extension RedundantSelfRule {
         }
 
         override func visitPost(_ node: MemberAccessExprSyntax) {
-            if configuration.keepInInitializers, initializerScopes.peek() == true {
-                return
-            }
-            if closureExprScopes.isNotEmpty, !isSelfRedundant {
-                return
-            }
-            if configuration.onlyInClosures, closureExprScopes.isEmpty {
-                return
-            }
-            if typeDeclarations.peek() == .extension, node.isBaseSelf, hasSeenDeclaration(for: "self") {
-                return
-            }
+            guard shouldCheckSelf(in: node) else { return }
             let declName = node.declName.baseName.text
             if !hasSeenDeclaration(for: declName), node.isBaseSelf, declName != "init" {
                 violations.append(
@@ -135,6 +124,22 @@ private extension RedundantSelfRule {
                     )
                 )
             }
+        }
+
+        private func shouldCheckSelf(in node: MemberAccessExprSyntax) -> Bool {
+            if configuration.keepInInitializers, initializerScopes.peek() == true {
+                return false
+            }
+            if closureExprScopes.isNotEmpty, !isSelfRedundant {
+                return false
+            }
+            if configuration.onlyInClosures, closureExprScopes.isEmpty {
+                return false
+            }
+            if typeDeclarations.peek() == .extension, node.isBaseSelf, hasSeenDeclaration(for: "self") {
+                return false
+            }
+            return true
         }
 
         override func visit(_: StructDeclSyntax) -> SyntaxVisitorContinueKind {

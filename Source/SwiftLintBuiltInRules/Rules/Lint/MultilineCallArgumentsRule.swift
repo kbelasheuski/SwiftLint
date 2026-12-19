@@ -140,7 +140,7 @@ private extension MultilineCallArgumentsRule {
                 arguments.count == 2,
                 let rightParen = callNode.rightParen,
                 !hasComments,
-                let comma = arguments[0].trailingComma, comma.presence != .missing,
+                let comma = presentComma(in: arguments[0]),
                 !endsWithClosingToken(argument: arguments[0])
             else { return nil }
 
@@ -169,6 +169,11 @@ private extension MultilineCallArgumentsRule {
             )
         }
 
+        private func presentComma(in argument: LabeledExprSyntax) -> TokenSyntax? {
+            guard let comma = argument.trailingComma, comma.presence != .missing else { return nil }
+            return comma
+        }
+
         private func multilineViolations(
             arguments: [LabeledExprSyntax],
             callNode: FunctionCallExprSyntax,
@@ -180,7 +185,7 @@ private extension MultilineCallArgumentsRule {
                 let currentArgument = arguments[index]
                 let next = arguments[index + 1]
 
-                guard let comma = currentArgument.trailingComma, comma.presence != .missing else { continue }
+                guard let comma = presentComma(in: currentArgument) else { continue }
 
                 let currentStartLine = line(for: startPosition(of: currentArgument))
                 let nextStart = startPosition(of: next)
@@ -209,9 +214,8 @@ private extension MultilineCallArgumentsRule {
 
                     let correction: ReasonedRuleViolation.ViolationCorrection? = if hasComments {
                         nil
-                    } else if let rightParen = callNode.rightParen,
-                              index == arguments.count - 2,
-                              line(for: rightParen.positionAfterSkippingLeadingTrivia) == nextStartLine {
+                    } else if index == arguments.count - 2,
+                              let rightParen = closingParen(on: nextStartLine, in: callNode) {
                         correctCloseParen(
                             comma: comma,
                             lastArgument: next,
@@ -236,6 +240,14 @@ private extension MultilineCallArgumentsRule {
                 }
             }
             return result
+        }
+
+        private func closingParen(on expectedLine: Int, in call: FunctionCallExprSyntax) -> TokenSyntax? {
+            guard let paren = call.rightParen,
+                  line(for: paren.positionAfterSkippingLeadingTrivia) == expectedLine else {
+                return nil
+            }
+            return paren
         }
 
         private func correctNewlineAndIndent(
@@ -345,27 +357,23 @@ private extension MultilineCallArgumentsRule {
                 if parent.is(LabeledExprSyntax.self) || parent.is(LabeledExprListSyntax.self) {
                     inArguments = true
                 } else if let outerCall = parent.as(FunctionCallExprSyntax.self), inArguments {
-                    let outerArguments = Array(outerCall.arguments)
-                    if outerArguments.count > 1 {
-                        let outerPositions = outerArguments.map(\.positionAfterSkippingLeadingTrivia)
-                        let firstLine = outerPositions.first.map { line(for: $0) } ?? 0
-                        if outerPositions.allSatisfy({ line(for: $0) == firstLine }),
-                           !outerArguments.contains(where: \.hasComments) {
-                            if !configuration.allowsSingleLine {
-                                return true
-                            }
-                            if let max = configuration.maxNumberOfSingleLineParameters,
-                               outerPositions.count > max {
-                                return true
-                            }
-                        }
-                    }
+                    if requiresMultilineArguments(outerCall) { return true }
                 } else if inArguments {
                     break
                 }
                 node = parent
             }
             return false
+        }
+
+        private func requiresMultilineArguments(_ call: FunctionCallExprSyntax) -> Bool {
+            let arguments = call.arguments
+            guard arguments.count > 1, let first = arguments.first else { return false }
+            let firstLine = line(for: first.positionAfterSkippingLeadingTrivia)
+            guard arguments.allSatisfy({ line(for: $0.positionAfterSkippingLeadingTrivia) == firstLine }),
+                  !arguments.contains(where: \.hasComments) else { return false }
+            return !configuration.allowsSingleLine
+                || configuration.maxNumberOfSingleLineParameters.map { arguments.count > $0 } == true
         }
 
         private func startPosition(of argument: LabeledExprSyntax) -> AbsolutePosition {

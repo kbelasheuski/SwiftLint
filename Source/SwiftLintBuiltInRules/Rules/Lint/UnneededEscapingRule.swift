@@ -110,19 +110,23 @@ private final class EscapeChecker: SyntaxVisitor {
             if let pattern = binding.pattern.as(IdentifierPatternSyntax.self), isTainted(initializer.value) {
                 taintedVariables.insert(pattern.identifier.text)
             } else if let pattern = binding.pattern.as(TuplePatternSyntax.self) {
-                if let initTuple = initializer.value.as(TupleExprSyntax.self) {
-                    for (element, initExpr) in zip(pattern.elements, initTuple.elements) {
-                        if let pattern = element.pattern.as(IdentifierPatternSyntax.self),
-                           isTainted(initExpr.expression) {
-                            taintedVariables.insert(pattern.identifier.text)
-                        }
-                    }
-                } else if isTainted(initializer.value) {
-                    for element in pattern.elements {
-                        if let pattern = element.pattern.as(IdentifierPatternSyntax.self) {
-                            taintedVariables.insert(pattern.identifier.text)
-                        }
-                    }
+                trackTuple(pattern, initializer: initializer.value)
+            }
+        }
+    }
+
+    private func trackTuple(_ pattern: TuplePatternSyntax, initializer: ExprSyntax) {
+        if let initTuple = initializer.as(TupleExprSyntax.self) {
+            for (element, initExpr) in zip(pattern.elements, initTuple.elements) {
+                if let pattern = element.pattern.as(IdentifierPatternSyntax.self),
+                   isTainted(initExpr.expression) {
+                    taintedVariables.insert(pattern.identifier.text)
+                }
+            }
+        } else if isTainted(initializer) {
+            for element in pattern.elements {
+                if let pattern = element.pattern.as(IdentifierPatternSyntax.self) {
+                    taintedVariables.insert(pattern.identifier.text)
                 }
             }
         }

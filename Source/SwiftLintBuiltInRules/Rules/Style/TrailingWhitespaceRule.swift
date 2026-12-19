@@ -61,31 +61,7 @@ private extension TrailingWhitespaceRule {
                     continue // No trailing whitespace
                 }
 
-                // Apply `ignoresEmptyLines` configuration
-                if configuration.ignoresEmptyLines, line.trimmingCharacters(in: .whitespaces).isEmpty {
-                    continue
-                }
-
-                // Apply `ignoresComments` configuration
-                if configuration.ignoresComments {
-                    // Check if line is fully within a block comment
-                    if linesFullyCoveredByBlockComments.contains(lineNumber) {
-                        continue
-                    }
-
-                    // Check if line ends with a comment (using pre-computed info)
-                    if linesEndingWithComment.contains(lineNumber) {
-                        continue
-                    }
-                }
-
-                // Apply `ignoresLiterals` configuration
-                if configuration.ignoresLiterals {
-                    // Check if line contains string literals
-                    if stringLiteralLines.contains(lineNumber) {
-                        continue
-                    }
-                }
+                if shouldIgnoreLine(line, number: lineNumber) { continue }
 
                 // Calculate violation position
                 let lineStartPos = locationConverter.position(ofLine: lineNumber, column: 1)
@@ -100,6 +76,15 @@ private extension TrailingWhitespaceRule {
                 ))
             }
             return .skipChildren
+        }
+
+        private func shouldIgnoreLine(_ line: String, number: Int) -> Bool {
+            if configuration.ignoresEmptyLines, line.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+            if configuration.ignoresComments,
+               linesFullyCoveredByBlockComments.contains(number) || linesEndingWithComment.contains(number) {
+                   return true
+               }
+            return configuration.ignoresLiterals && stringLiteralLines.contains(number)
         }
 
         /// Pre-computes all comment information in a single pass for better performance
@@ -275,31 +260,21 @@ private extension TrailingWhitespaceRule {
                 let lineContent = lineInfo.content
                 let lineStartPos = locationConverter.position(ofLine: lineNum, column: 1)
 
-                // Check if the line's non-whitespace content is fully within the block comment
-                if let firstNonWhitespaceIdx = lineContent.firstIndex(where: { !$0.isWhitespace }),
-                   let lastNonWhitespaceIdx = lineContent.lastIndex(where: { !$0.isWhitespace }) {
-                    // Line has non-whitespace content
-                    // Calculate byte offsets (not character offsets) for AbsolutePosition
-                    let contentBeforeFirstNonWS = lineContent.prefix(upTo: firstNonWhitespaceIdx)
-                    let byteOffsetToFirstNonWS = contentBeforeFirstNonWS.utf8.count
-                    let firstNonWhitespacePos = lineStartPos.advanced(by: byteOffsetToFirstNonWS)
-
-                    let contentBeforeLastNonWS = lineContent.prefix(upTo: lastNonWhitespaceIdx)
-                    let byteOffsetToLastNonWS = contentBeforeLastNonWS.utf8.count
-                    let lastNonWhitespacePos = lineStartPos.advanced(by: byteOffsetToLastNonWS)
-
-                    // Check if both first and last non-whitespace positions are within the comment
-                    if firstNonWhitespacePos >= blockCommentStart, lastNonWhitespacePos < blockCommentEnd {
-                        linesFullyCoveredByBlockComments.insert(lineNum)
-                    }
-                } else {
-                    // Line is all whitespace - check if it's within the comment bounds
-                    let lineEndPos = lineStartPos.advanced(by: lineContent.utf8.count)
-                    if lineStartPos >= blockCommentStart, lineEndPos <= blockCommentEnd {
-                        linesFullyCoveredByBlockComments.insert(lineNum)
-                    }
+                if isFullyCovered(lineContent, at: lineStartPos, by: blockCommentStart..<blockCommentEnd) {
+                    linesFullyCoveredByBlockComments.insert(lineNum)
                 }
             }
+        }
+
+        private func isFullyCovered(
+            _ line: String, at start: AbsolutePosition, by comment: Range<AbsolutePosition>
+        ) -> Bool {
+            guard let first = line.firstIndex(where: { !$0.isWhitespace }),
+                  let last = line.lastIndex(where: { !$0.isWhitespace }) else {
+                return start >= comment.lowerBound && start.advanced(by: line.utf8.count) <= comment.upperBound
+            }
+            return comment.contains(start.advanced(by: line[..<first].utf8.count))
+                && comment.contains(start.advanced(by: line[..<last].utf8.count))
         }
     }
 }

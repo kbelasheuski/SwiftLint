@@ -170,17 +170,10 @@ private extension SwiftLintFile {
             if SyntaxKind.kindsWithoutModuleInfo.contains(tokenKind) {
                 continue
             }
-            let cursorInfoRequest = Request.cursorInfoWithoutSymbolGraph(
-                file: path!.filepath, offset: token.offset, arguments: compilerArguments
-            )
-            guard let cursorInfo = (try? cursorInfoRequest.sendIfNotDisabled()).map(SourceKittenDictionary.init) else {
-                Issue.missingCursorInfo(path: path, ruleID: UnusedImportRule.identifier).print()
-                continue
-            }
+            guard let cursorInfo = importCursorInfo(at: token, compilerArguments: compilerArguments) else { continue }
             if nextIsModuleImport {
                 nextIsModuleImport = false
-                if let importedModule = cursorInfo.moduleName,
-                   cursorInfo.kind == "source.lang.swift.ref.module" {
+                if let importedModule = importedModuleName(cursorInfo) {
                     imports.insert(importedModule)
                     continue
                 }
@@ -195,6 +188,24 @@ private extension SwiftLintFile {
         }
 
         return (imports: imports, usrFragments: usrFragments)
+    }
+
+    private func importedModuleName(_ info: SourceKittenDictionary) -> String? {
+        info.kind == "source.lang.swift.ref.module" ? info.moduleName : nil
+    }
+
+    private func importCursorInfo(
+        at token: SwiftLintSyntaxToken,
+        compilerArguments: [String]
+    ) -> SourceKittenDictionary? {
+        let cursorInfoRequest = Request.cursorInfoWithoutSymbolGraph(
+            file: path!.filepath, offset: token.offset, arguments: compilerArguments
+        )
+        guard let cursorInfo = (try? cursorInfoRequest.sendIfNotDisabled()).map(SourceKittenDictionary.init) else {
+            Issue.missingCursorInfo(path: path, ruleID: UnusedImportRule.identifier).print()
+            return nil
+        }
+        return cursorInfo
     }
 
     func rangedAndSortedUnusedImports(of unusedImports: [String]) -> [(String, NSRange)] {

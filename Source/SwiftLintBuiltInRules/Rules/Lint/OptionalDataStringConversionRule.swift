@@ -57,46 +57,26 @@ private extension OptionalDataStringConversionRule {
                 return
             }
 
-            // Called expression can be:
-            // 1) DeclReferenceExprSyntax("String") -> String(decoding:as:)
-            // 2) MemberAccessExprSyntax(base: DeclReferenceExprSyntax("String"), declName: "init") -> String.init(...)
-            // 3) MemberAccessExprSyntax(base: nil, declName: "init") -> .init(...) (leading-dot)
+            if isStringInitializer(node) {
+                violations.append(node.calledExpression.positionAfterSkippingLeadingTrivia)
+            }
+        }
+
+        private func hasStringAnnotation(_ node: FunctionCallExprSyntax) -> Bool {
+            let binding = node.parent?.parent?.as(PatternBindingSyntax.self)
+            return binding?.typeAnnotation?.type.description.trimmingCharacters(in: .whitespacesAndNewlines) == "String"
+        }
+
+        private func isStringInitializer(_ node: FunctionCallExprSyntax) -> Bool {
             let called = node.calledExpression
-
-            // Case 1: direct `String(...)`
-            if let declRef = called.as(DeclReferenceExprSyntax.self), declRef.baseName.text == "String" {
-                violations.append(called.positionAfterSkippingLeadingTrivia)
-                return
-            }
-
-            // Case 2 and 3: `.init` or `String.init`
+            if let reference = called.as(DeclReferenceExprSyntax.self) { return reference.baseName.text == "String" }
             guard let member = called.as(MemberAccessExprSyntax.self), member.declName.baseName.text == "init" else {
-                return
+                return false
             }
-
-            // Case 2: `String.init(...)`
-            if let baseDecl = member.base?.as(DeclReferenceExprSyntax.self), baseDecl.baseName.text == "String" {
-                violations.append(called.positionAfterSkippingLeadingTrivia)
-                return
+            if let base = member.base {
+                return base.as(DeclReferenceExprSyntax.self)?.baseName.text == "String"
             }
-
-            // Case 3: leading-dot `.init(...)`
-            // This is ambiguous in general. If configuration.includeImplicitInit is true,
-            // we trigger everywhere. Otherwise, we only trigger if the call is used to
-            // initialize a variable that has an explicit `String` type annotation:
-            // let x: String = .init(...)
-            guard member.base == nil else { return }
-
-            if configuration.includeImplicitInit || configuration.allowImplicitInit {
-                violations.append(called.positionAfterSkippingLeadingTrivia)
-                return
-            }
-
-            // Check if the binding has an explicit `String` type annotation
-            if let binding = node.parent?.parent?.as(PatternBindingSyntax.self),
-               binding.typeAnnotation?.type.description.trimmingCharacters(in: .whitespacesAndNewlines) == "String" {
-                violations.append(called.positionAfterSkippingLeadingTrivia)
-            }
+            return configuration.includeImplicitInit || configuration.allowImplicitInit || hasStringAnnotation(node)
         }
     }
 }

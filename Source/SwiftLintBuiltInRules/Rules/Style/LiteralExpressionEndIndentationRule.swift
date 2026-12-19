@@ -236,38 +236,23 @@ extension LiteralExpressionEndIndentationRule {
     private func violation(in file: SwiftLintFile,
                            of kind: SwiftExpressionKind,
                            dictionary: SourceKittenDictionary) -> Violation? {
-        guard kind == .dictionary || kind == .array else {
+        guard [.dictionary, .array].contains(kind),
+              let offset = dictionary.offset, let length = dictionary.length else {
             return nil
         }
-
-        let elements = dictionary.elements.filter { $0.kind == "source.lang.swift.structure.elem.expr" }
-
-        let contents = file.stringView
-        guard elements.isNotEmpty,
-              let offset = dictionary.offset,
-              let length = dictionary.length,
-              let (startLine, _) = contents.lineAndCharacter(forByteOffset: offset),
-              let firstParamOffset = elements[0].offset,
-              let (firstParamLine, _) = contents.lineAndCharacter(forByteOffset: firstParamOffset),
-              startLine != firstParamLine,
-              let lastParamOffset = elements.last?.offset,
-              let (lastParamLine, _) = contents.lineAndCharacter(forByteOffset: lastParamOffset),
-              case let endOffset = offset + length - 1,
-              let (endLine, endPosition) = contents.lineAndCharacter(forByteOffset: endOffset),
-              lastParamLine != endLine
-        else {
+        let endOffset = offset + length - 1
+        guard let (startLine, _) = file.stringView.lineAndCharacter(forByteOffset: offset),
+              let (endLine, endPosition) = file.stringView.lineAndCharacter(forByteOffset: endOffset),
+              elementsAreOnSeparateLines(in: dictionary, file: file, startLine: startLine, endLine: endLine) else {
             return nil
         }
 
         let range = file.lines[startLine - 1].range
         let regex = Self.notWhitespace
         let actual = endPosition - 1
-        guard let match = regex.firstMatch(in: file.contents, options: [], range: range)?.range,
-              case let expected = match.location - range.location,
-              expected != actual
-        else {
-            return nil
-        }
+        guard let match = regex.firstMatch(in: file.contents, options: [], range: range) else { return nil }
+        let expected = match.range.location - range.location
+        guard expected != actual else { return nil }
 
         var expectedRange = range
         expectedRange.length = expected
@@ -278,5 +263,15 @@ extension LiteralExpressionEndIndentationRule {
         return Violation(indentationRanges: (expected: expectedRange, actual: actualRange),
                          endOffset: endOffset,
                          range: ByteRange(location: offset, length: length))
+    }
+
+    private func elementsAreOnSeparateLines(
+        in dictionary: SourceKittenDictionary, file: SwiftLintFile, startLine: Int, endLine: Int
+    ) -> Bool {
+        let elements = dictionary.elements.filter { $0.kind == "source.lang.swift.structure.elem.expr" }
+        guard let first = elements.first?.offset, let last = elements.last?.offset,
+              let (firstLine, _) = file.stringView.lineAndCharacter(forByteOffset: first),
+              let (lastLine, _) = file.stringView.lineAndCharacter(forByteOffset: last) else { return false }
+        return startLine != firstLine && endLine != lastLine
     }
 }

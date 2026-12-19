@@ -95,14 +95,8 @@ private extension OverridableDecl {
             return false
         }
 
-        guard let call = extractFunctionCallSyntax(statement.item),
-              let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-              member.base?.is(SuperExprSyntax.self) == true,
-              member.declName.baseName.text == name else {
-            return false
-        }
-
-        guard call.trailingClosure == nil, call.additionalTrailingClosures.isEmpty else {
+        guard let call = extractFunctionCallSyntax(statement.item), callsSuper(call, name: name),
+              call.trailingClosure == nil, call.additionalTrailingClosures.isEmpty else {
             // Assume trailing closures change behavior.
             return false
         }
@@ -113,23 +107,23 @@ private extension OverridableDecl {
             return false
         }
 
+        return forwardsArguments(call, parameters: declParameters)
+    }
+
+    private func forwardsArguments(_ call: FunctionCallExprSyntax, parameters: FunctionParameterListSyntax) -> Bool {
         // Assume any change in arguments passed means behavior was changed.
-        let expectedArguments = declParameters.map {
+        let expectedArguments = parameters.map {
             ($0.firstName.text == "_" ? "" : $0.firstName.text, $0.secondName?.text ?? $0.firstName.text)
         }
         let actualArguments = call.arguments.map {
             ($0.label?.text ?? "", $0.expression.as(DeclReferenceExprSyntax.self)?.baseName.text ?? "")
         }
+        return expectedArguments.elementsEqual(actualArguments, by: ==)
+    }
 
-        guard expectedArguments.count == actualArguments.count else {
-            return false
-        }
-
-        for (lhs, rhs) in zip(expectedArguments, actualArguments) where lhs != rhs {
-            return false
-        }
-
-        return true
+    private func callsSuper(_ call: FunctionCallExprSyntax, name: String) -> Bool {
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self) else { return false }
+        return member.base?.is(SuperExprSyntax.self) == true && member.declName.baseName.text == name
     }
 }
 

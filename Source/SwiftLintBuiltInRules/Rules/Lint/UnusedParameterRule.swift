@@ -195,16 +195,7 @@ private extension UnusedParameterRule {
                 if configuration.allowUnderscorePrefixedNames, name.text.hasPrefix("_") || name.text.hasPrefix("$_") {
                     continue
                 }
-                let startPosReplacement =
-                    if previousToken.tokenKind == .wildcard {
-                        (previousToken.positionAfterSkippingLeadingTrivia, "_")
-                    } else if case .identifier = previousToken.tokenKind {
-                        (name.positionAfterSkippingLeadingTrivia, "_")
-                    } else if name.text.hasPrefix("$") {
-                        (name.positionAfterSkippingLeadingTrivia, "$_")
-                    } else {
-                        (name.positionAfterSkippingLeadingTrivia, name.text + " _")
-                    }
+                let startPosReplacement = replacement(for: name, after: previousToken)
                 violations.append(.init(
                     position: name.positionAfterSkippingLeadingTrivia,
                     reason: "Parameter '\(name.text)' is unused; consider removing or replacing it with '_'",
@@ -217,6 +208,21 @@ private extension UnusedParameterRule {
                 ))
             }
             super.visitPost(node)
+        }
+
+        private func replacement(
+            for name: TokenSyntax,
+            after previousToken: TokenSyntax
+        ) -> (AbsolutePosition, String) {
+            if previousToken.tokenKind == .wildcard {
+                (previousToken.positionAfterSkippingLeadingTrivia, "_")
+            } else if case .identifier = previousToken.tokenKind {
+                (name.positionAfterSkippingLeadingTrivia, "_")
+            } else if name.text.hasPrefix("$") {
+                (name.positionAfterSkippingLeadingTrivia, "$_")
+            } else {
+                (name.positionAfterSkippingLeadingTrivia, name.text + " _")
+            }
         }
 
         // MARK: Reference collection

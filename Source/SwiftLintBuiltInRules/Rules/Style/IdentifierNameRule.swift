@@ -119,26 +119,7 @@ private extension IdentifierNameRule {
                   let firstCharacter = type.name.first else {
                 return nil
             }
-            if case .function = type {
-                // Do not perform additional checks.
-            } else {
-                if !nameConfiguration.containsOnlyAllowedCharacters(name: type.name) {
-                    let reason = """
-                        \(type) should only contain alphanumeric and other \
-                        allowed characters
-                        """
-                    return (reason, nameConfiguration.unallowedSymbolsSeverity.severity)
-                }
-
-                if let severity = nameConfiguration.severity(forLength: type.name.count) {
-                    let reason = """
-                        \(type) should be between \
-                        \(nameConfiguration.minLengthThreshold) and \
-                        \(nameConfiguration.maxLengthThreshold) characters long
-                        """
-                    return (reason, severity)
-                }
-            }
+            if let violation = invalidCharactersOrLength(of: type) { return violation }
             if nameConfiguration.allowedSymbols.contains(String(firstCharacter)) {
                 return nil
             }
@@ -146,6 +127,29 @@ private extension IdentifierNameRule {
                !type.isStatic, type.name.isViolatingCase, !isOperator(name: type.name) {
                 let reason = "\(type) should start with a lowercase character"
                 return (reason, caseCheckSeverity)
+            }
+            return nil
+        }
+
+        private func invalidCharactersOrLength(
+            of type: NamedDeclType
+        ) -> (reason: String, severity: ViolationSeverity)? {
+            if case .function = type { return nil }
+            if !nameConfiguration.containsOnlyAllowedCharacters(name: type.name) {
+                let reason = """
+                    \(type) should only contain alphanumeric and other \
+                    allowed characters
+                    """
+                return (reason, nameConfiguration.unallowedSymbolsSeverity.severity)
+            }
+
+            if let severity = nameConfiguration.severity(forLength: type.name.count) {
+                let reason = """
+                    \(type) should be between \
+                    \(nameConfiguration.minLengthThreshold) and \
+                    \(nameConfiguration.maxLengthThreshold) characters long
+                    """
+                return (reason, severity)
             }
             return nil
         }

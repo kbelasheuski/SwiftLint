@@ -60,30 +60,10 @@ extension SwiftLintDev.Rules {
             try ruleTemplate.write(toFile: rulePath.filepath, atomically: true, encoding: .utf8)
             print("Rule file created at \(rulePath.relativeToCurrentDirectory).")
             if config {
-                let configPath = ruleDirectory
-                    .appending(path: "RuleConfigurations", directoryHint: .isDirectory)
-                    .appending(path: "\(name)Configuration.swift", directoryHint: .notDirectory)
-                guard overwrite || !FileManager.default.fileExists(atPath: configPath.filepath) else {
-                    throw ValidationError(
-                        "Configuration file already exists at \(configPath.relativeToCurrentDirectory)."
-                    )
-                }
-                try configTemplate.write(toFile: configPath.filepath, atomically: true, encoding: .utf8)
-                print("Configuration file created at \(configPath.relativeToCurrentDirectory).")
+                try writeConfiguration(in: ruleDirectory)
             }
             if test {
-                let testDirectory = rootDirectory
-                    .appending(path: "Tests", directoryHint: .isDirectory)
-                    .appending(path: "BuiltInRulesTests", directoryHint: .isDirectory)
-                let testPath = testDirectory.appending(path: "\(name)RuleTests.swift", directoryHint: .notDirectory)
-                guard FileManager.default.fileExists(atPath: testDirectory.filepath) else {
-                    throw ValidationError("Command must be run from the root of the SwiftLint repository.")
-                }
-                guard overwrite || !FileManager.default.fileExists(atPath: testPath.filepath) else {
-                    throw ValidationError("Test file already exists at \(testPath.relativeToCurrentDirectory).")
-                }
-                try testTemplate.write(toFile: testPath.filepath, atomically: true, encoding: .utf8)
-                print("Test file created at \(testPath.relativeToCurrentDirectory).")
+                try writeTests(in: rootDirectory)
             }
             if !skipRegistration {
                 try Register().runFor(newRule: .init(
@@ -95,6 +75,34 @@ extension SwiftLintDev.Rules {
                     correctable: correctable || rewriter
                 ))
             }
+        }
+
+        private func writeTests(in rootDirectory: URL) throws {
+            let testDirectory = rootDirectory
+                .appending(path: "Tests", directoryHint: .isDirectory)
+                .appending(path: "BuiltInRulesTests", directoryHint: .isDirectory)
+            let testPath = testDirectory.appending(path: "\(name)RuleTests.swift", directoryHint: .notDirectory)
+            guard FileManager.default.fileExists(atPath: testDirectory.filepath) else {
+                throw ValidationError("Command must be run from the root of the SwiftLint repository.")
+            }
+            guard overwrite || !FileManager.default.fileExists(atPath: testPath.filepath) else {
+                throw ValidationError("Test file already exists at \(testPath.relativeToCurrentDirectory).")
+            }
+            try testTemplate.write(toFile: testPath.filepath, atomically: true, encoding: .utf8)
+            print("Test file created at \(testPath.relativeToCurrentDirectory).")
+        }
+
+        private func writeConfiguration(in ruleDirectory: URL) throws {
+            let configPath = ruleDirectory
+                .appending(path: "RuleConfigurations", directoryHint: .isDirectory)
+                .appending(path: "\(name)Configuration.swift", directoryHint: .notDirectory)
+            guard overwrite || !FileManager.default.fileExists(atPath: configPath.filepath) else {
+                throw ValidationError(
+                    "Configuration file already exists at \(configPath.relativeToCurrentDirectory)."
+                )
+            }
+            try configTemplate.write(toFile: configPath.filepath, atomically: true, encoding: .utf8)
+            print("Configuration file created at \(configPath.relativeToCurrentDirectory).")
         }
     }
 }

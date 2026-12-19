@@ -40,16 +40,19 @@ private extension ContainsOverFilterCountRule {
                 last.isZero,
                 let second = node.dropFirst().first,
                 second.firstToken(viewMode: .sourceAccurate)?.tokenKind.isZeroComparison == true,
-                let first = node.first?.as(MemberAccessExprSyntax.self),
-                first.declName.baseName.text == "count",
-                let firstBase = first.base?.asFunctionCall,
-                let firstBaseCalledExpression = firstBase.calledExpression.as(MemberAccessExprSyntax.self),
-                firstBaseCalledExpression.declName.baseName.text == "filter"
+                isFilterCount(node.first)
             else {
                 return
             }
 
             violations.append(node.positionAfterSkippingLeadingTrivia)
+        }
+
+        private func isFilterCount(_ expression: ExprSyntax?) -> Bool {
+            guard let count = expression?.as(MemberAccessExprSyntax.self), count.declName.baseName.text == "count",
+                  let call = count.base?.asFunctionCall,
+                  let filter = call.calledExpression.as(MemberAccessExprSyntax.self) else { return false }
+            return filter.declName.baseName.text == "filter"
         }
     }
 }

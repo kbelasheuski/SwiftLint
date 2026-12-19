@@ -45,29 +45,19 @@ private extension UnusedClosureParameterRule {
             let referencedIdentifiers = IdentifierReferenceVisitor(viewMode: .sourceAccurate)
                 .walk(tree: node.statements, handler: \.identifiers)
 
-            guard let params = input.as(ClosureShorthandParameterListSyntax.self) else {
-                guard let params = input.as(ClosureParameterClauseSyntax.self) else {
-                    return super.visit(node)
-                }
-                var newParams = params
-                for param in params.parameters {
-                    let name = param.firstName
-                    guard name.tokenKind != .wildcard,
-                          !referencedIdentifiers.contains(name.text.removingDollarsAndBackticks),
-                          let index = params.parameters.index(of: param) else {
-                        continue
-                    }
-                    numberOfCorrections += 1
-                    let newParameterList = newParams.parameters.with(
-                        \.[index],
-                        param.with(\.firstName, name.with(\.tokenKind, .wildcard))
-                    )
-                    newParams = newParams.with(\.parameters, newParameterList)
-                }
-                let newNode = node.with(\.signature, signature.with(\.parameterClause, .init(newParams)))
-                return super.visit(newNode)
+            let rewritten: ClosureSignatureSyntax.ParameterClause
+            switch input {
+            case let .simpleInput(parameters):
+                rewritten = .simpleInput(replacingUnused(in: parameters, referencedIdentifiers: referencedIdentifiers))
+            case let .parameterClause(clause):
+                rewritten = .parameterClause(replacingUnused(in: clause, referencedIdentifiers: referencedIdentifiers))
             }
+            return super.visit(node.with(\.signature, signature.with(\.parameterClause, rewritten)))
+        }
 
+        private func replacingUnused(
+            in params: ClosureShorthandParameterListSyntax, referencedIdentifiers: Set<String>
+        ) -> ClosureShorthandParameterListSyntax {
             var newParams = params
             for param in params {
                 guard param.name.tokenKind != .wildcard,
@@ -81,8 +71,28 @@ private extension UnusedClosureParameterRule {
                     param.with(\.name, param.name.with(\.tokenKind, .wildcard))
                 )
             }
-            let newNode = node.with(\.signature, signature.with(\.parameterClause, .init(newParams)))
-            return super.visit(newNode)
+            return newParams
+        }
+
+        private func replacingUnused(
+            in params: ClosureParameterClauseSyntax, referencedIdentifiers: Set<String>
+        ) -> ClosureParameterClauseSyntax {
+            var newParams = params
+            for param in params.parameters {
+                let name = param.firstName
+                guard name.tokenKind != .wildcard,
+                      !referencedIdentifiers.contains(name.text.removingDollarsAndBackticks),
+                      let index = params.parameters.index(of: param) else {
+                    continue
+                }
+                numberOfCorrections += 1
+                let newParameterList = newParams.parameters.with(
+                    \.[index],
+                    param.with(\.firstName, name.with(\.tokenKind, .wildcard))
+                )
+                newParams = newParams.with(\.parameters, newParameterList)
+            }
+            return newParams
         }
     }
 }

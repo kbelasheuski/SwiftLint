@@ -125,6 +125,13 @@ private func orphanedDocCommentOffsets(in pieces: [TriviaPiece], isEndOfFile: Bo
     var currentLine = 1
     var previousCommentEndLine: Int?
 
+    func recordPendingComment() {
+        if let offset = pendingDocCommentOffset {
+            orphanedDocCommentOffsets.append(offset)
+            pendingDocCommentOffset = nil
+        }
+    }
+
     for piece in pieces {
         defer {
             utf8Offset += piece.sourceLength.utf8Length
@@ -139,10 +146,7 @@ private func orphanedDocCommentOffsets(in pieces: [TriviaPiece], isEndOfFile: Bo
             }
 
         case .lineComment, .blockComment:
-            if let offset = pendingDocCommentOffset {
-                orphanedDocCommentOffsets.append(offset)
-                pendingDocCommentOffset = nil
-            }
+            recordPendingComment()
             previousCommentEndLine = currentLine + piece.lineBreakCount
             continue
 
@@ -150,22 +154,15 @@ private func orphanedDocCommentOffsets(in pieces: [TriviaPiece], isEndOfFile: Bo
             continue
         }
 
-        if let previousCommentEndLine,
-           pendingDocCommentOffset != nil,
-           currentLine > previousCommentEndLine + 1 {
-            if let offset = pendingDocCommentOffset {
-                orphanedDocCommentOffsets.append(offset)
-                pendingDocCommentOffset = nil
-            }
+        if let previousCommentEndLine, currentLine > previousCommentEndLine + 1 {
+            recordPendingComment()
         }
 
         pendingDocCommentOffset = pendingDocCommentOffset ?? utf8Offset
         previousCommentEndLine = currentLine + piece.lineBreakCount
     }
 
-    if isEndOfFile, let pendingDocCommentOffset {
-        orphanedDocCommentOffsets.append(pendingDocCommentOffset)
-    }
+    if isEndOfFile { recordPendingComment() }
 
     return orphanedDocCommentOffsets
 }

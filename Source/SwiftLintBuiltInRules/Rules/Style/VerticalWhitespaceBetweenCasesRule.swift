@@ -21,16 +21,13 @@ private extension VerticalWhitespaceBetweenCasesRule {
     final class Visitor: ViolationsSyntaxVisitor<ConfigurationType> {
         private lazy var emptyLines = EmptyLinesVisitor.emptyLines(in: file)
 
-        // swiftlint:disable:next function_body_length
         override func visitPost(_ cases: SwitchCaseListSyntax) {
             for index in cases.indices.dropLast() {
                 let nextIndex = cases.index(after: index)
                 let element = cases[index]
                 let nextElement = cases[nextIndex]
 
-                if let currentCase = element.as(SwitchCaseSyntax.self),
-                   let nextCase = nextElement.as(SwitchCaseSyntax.self),
-                   shouldSkipCasePair(currentCase, nextCase) {
+                if shouldSkipCasePair(element, nextElement) {
                     continue
                 }
 
@@ -43,30 +40,9 @@ private extension VerticalWhitespaceBetweenCasesRule {
 
                 switch configuration.separation {
                 case .always:
-                    guard emptyLinesAfter == 0, emptyLinesBefore == 0,
-                        let commentIndentation = nextElement.leadingTrivia.indentation(isOnNewline: true),
-                        let caseIndentation = nextElement.indentation.indentation(isOnNewline: true) else {
-                        continue
+                    if emptyLinesAfter == 0, emptyLinesBefore == 0 {
+                        requireSeparation(after: element, before: nextElement)
                     }
-
-                    let correctionPosition =
-                        if commentIndentation == caseIndentation {
-                            // Comment is probably attached to the next case.
-                            element.endPosition
-                        } else {
-                            // Comment is probably part of the previous case block.
-                            nextElement.positionAfterSkippingLeadingTrivia.advanced(
-                                by: -caseIndentation.sourceLength.utf8Length
-                            )
-                        }
-                    violations.append(.init(
-                        position: nextElement.positionAfterSkippingLeadingTrivia,
-                        correction: .init(
-                            start: correctionPosition,
-                            end: correctionPosition,
-                            replacement: "\n"
-                        )
-                    ))
                 case .never:
                     if emptyLinesAfter > 0 {
                         violations.append(.init(
@@ -99,6 +75,35 @@ private extension VerticalWhitespaceBetweenCasesRule {
             }
         }
 
+        private func requireSeparation(
+            after element: SwitchCaseListSyntax.Element,
+            before nextElement: SwitchCaseListSyntax.Element
+        ) {
+            guard let commentIndentation = nextElement.leadingTrivia.indentation(isOnNewline: true),
+                  let caseIndentation = nextElement.indentation.indentation(isOnNewline: true) else {
+                return
+            }
+
+            let correctionPosition =
+                if commentIndentation == caseIndentation {
+                    // Comment is probably attached to the next case.
+                    element.endPosition
+                } else {
+                    // Comment is probably part of the previous case block.
+                    nextElement.positionAfterSkippingLeadingTrivia.advanced(
+                        by: -caseIndentation.sourceLength.utf8Length
+                    )
+                }
+            violations.append(.init(
+                position: nextElement.positionAfterSkippingLeadingTrivia,
+                correction: .init(
+                    start: correctionPosition,
+                    end: correctionPosition,
+                    replacement: "\n"
+                )
+            ))
+        }
+
         private func countConsecutiveEmptyLines(startingFrom line: Int, by direction: Int) -> Int {
             var count = 0
             var currentLine = line
@@ -109,7 +114,13 @@ private extension VerticalWhitespaceBetweenCasesRule {
             return count
         }
 
-        private func shouldSkipCasePair(_ currentCase: SwitchCaseSyntax, _ nextCase: SwitchCaseSyntax) -> Bool {
+        private func shouldSkipCasePair(
+            _ lhs: SwitchCaseListSyntax.Element,
+            _ rhs: SwitchCaseListSyntax.Element
+        ) -> Bool {
+            guard let currentCase = lhs.as(SwitchCaseSyntax.self), let nextCase = rhs.as(SwitchCaseSyntax.self) else {
+                return false
+            }
             let currentCaseStartLine = locationConverter.location(
                 for: currentCase.positionAfterSkippingLeadingTrivia
             ).line

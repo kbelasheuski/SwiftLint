@@ -45,10 +45,9 @@ open class EffectiveAccessControlSyntaxVisitor<Configuration: RuleConfiguration>
                 return .private
             case .actor, .class, .struct, .enum:
                 if let acl {
-                    let isEffectiveAclApplied = acl < parentBehavior.effectiveAcl || !evaluateEffectiveAcl
-                    return isEffectiveAclApplied ? acl : parentBehavior.effectiveAcl
-                }
-                return parentBehavior.effectiveAcl >= .internal ? .internal : parentBehavior.effectiveAcl
+                    return evaluateEffectiveAcl ? min(acl, parentBehavior.effectiveAcl) : acl
+                    }
+                    return min(parentBehavior.effectiveAcl, .internal)
             case .protocol:
                 return parentBehavior.effectiveAcl
             case .extension:

@@ -133,28 +133,28 @@ private extension StructDeclSyntax {
             return false
         }
 
-        for (idx, parameter) in initializerParameters.enumerated() {
-            guard parameter.secondName == nil, parameter.attributes.isEmpty else {
-                return false
-            }
-            let property = storedProperties[idx]
-            let propertyId = property.firstIdentifier
-            let propertyTypeDescription = property.typeDescription
+        return zip(initializerParameters, storedProperties).allSatisfy(parameterMatchesProperty)
+    }
 
-            // Ensure that parameters that correspond to properties declared using 'var' have a default
-            // argument that is identical to the property's default value. Otherwise, a default argument
-            // doesn't match the memberwise initializer.
-            if property.bindingSpecifier.tokenKind == .keyword(.var), let initializer = property.initializer {
-                guard initializer.value.description == parameter.defaultValue?.value.description else {
-                    return false
-                }
-            } else if parameter.defaultValue != nil ||
-                      propertyId.identifier.text != parameter.firstName.text ||
-                      (propertyTypeDescription != nil && propertyTypeDescription != parameter.typeDescription) {
-                return false
-            }
+    private func parameterMatchesProperty(
+        _ parameter: FunctionParameterSyntax,
+        _ property: VariableDeclSyntax
+    ) -> Bool {
+        guard parameter.secondName == nil, parameter.attributes.isEmpty else {
+            return false
         }
-        return true
+        let propertyId = property.firstIdentifier
+        let propertyTypeDescription = property.typeDescription
+
+        // Ensure that parameters that correspond to properties declared using 'var' have a default
+        // argument that is identical to the property's default value. Otherwise, a default argument
+        // doesn't match the memberwise initializer.
+        if property.bindingSpecifier.tokenKind == .keyword(.var), let initializer = property.initializer {
+            return initializer.value.description == parameter.defaultValue?.value.description
+        }
+        return parameter.defaultValue == nil
+            && propertyId.identifier.text == parameter.firstName.text
+            && (propertyTypeDescription == nil || propertyTypeDescription == parameter.typeDescription)
     }
 
     // Does the body initialize all, and only, the stored properties for the struct?

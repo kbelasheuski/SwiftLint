@@ -125,19 +125,22 @@ private extension ForWhereRule {
             guard node.whereClause == nil,
                   let onlyExprStmt = node.body.statements.onlyElement?.item.as(ExpressionStmtSyntax.self),
                   let ifExpr = onlyExprStmt.expression.as(IfExprSyntax.self),
-                  ifExpr.elseBody == nil,
-                  !ifExpr.containsOptionalBinding,
-                  !ifExpr.containsPatternCondition,
-                  let condition = ifExpr.conditions.onlyElement,
-                  !condition.containsMultipleConditions else {
-                return
-            }
-
-            if configuration.allowForAsFilter, ifExpr.containsReturnStatement {
+                  canMoveToWhere(ifExpr) else {
                 return
             }
 
             violations.append(ifExpr.positionAfterSkippingLeadingTrivia)
+        }
+
+        private func canMoveToWhere(_ expression: IfExprSyntax) -> Bool {
+            guard expression.elseBody == nil,
+                  !expression.containsOptionalBinding,
+                  !expression.containsPatternCondition,
+                  let condition = expression.conditions.onlyElement,
+                  !condition.containsMultipleConditions else {
+                return false
+            }
+            return !configuration.allowForAsFilter || !expression.containsReturnStatement
         }
     }
 }

@@ -120,6 +120,72 @@ private extension SwiftLintFile {
                      editorOpen: SourceKittenDictionary,
                      compilerArguments: [String],
                      configuration: UnusedDeclarationConfiguration) -> UnusedDeclarationRule.DeclaredUSR? {
+        guard let usr = indexEntity.usr, let nameOffset = declarationOffset(for: indexEntity) else {
+            return nil
+        }
+
+        if shouldIgnoreEntity(indexEntity, relatedUSRsToSkip: configuration.relatedUSRsToSkip) {
+            return nil
+        }
+
+        if !configuration.includePublicAndOpen,
+           [.public, .open].contains(editorOpen.propertyAtOffset(nameOffset, property: \.accessibility)) {
+            return nil
+        }
+
+        if isSynthesizedDeclaration(indexEntity) { return nil }
+        let cursorInfo = cursorInfo(at: nameOffset, compilerArguments: compilerArguments)
+        guard !isObjCOrOverride(cursorInfo, entity: indexEntity) else { return nil }
+        return .init(usr: usr, nameOffset: nameOffset)
+    }
+
+    private func isObjCOrOverride(
+        _ cursorInfo: SourceKittenDictionary?,
+        entity indexEntity: SourceKittenDictionary
+    ) -> Bool {
+        if cursorInfo?.annotatedDeclaration?.contains("@objc ") == true {
+            return true
+        }
+
+        // This works for both subclass overrides & protocol extension overrides.
+        if cursorInfo?.value["key.overrides"] != nil {
+            return true
+        }
+
+        // Sometimes default protocol implementations don't have `key.overrides` set but they do have
+        // `key.related_decls`. The apparent exception is that related declarations also includes declarations
+        // with "related names", which appears to be similarly named declarations (i.e. overloads) that are
+        // programmatically unrelated to the current cursor-info declaration. Those similarly named declarations
+        // aren't in `key.related` so confirm that that one is also populated.
+        if cursorInfo?.value["key.related_decls"] != nil, indexEntity.value["key.related"] != nil {
+            return true
+        }
+        return false
+    }
+
+    private func isSynthesizedDeclaration(_ indexEntity: SourceKittenDictionary) -> Bool {
+        // Skip CodingKeys as they are used for Codable generation
+        if indexEntity.declarationKind == .enum,
+           indexEntity.name == "CodingKeys",
+           case let allRelatedUSRs = indexEntity.traverseEntitiesDepthFirst(traverseBlock: { $1.usr }),
+           allRelatedUSRs.contains("s:s9CodingKeyP") {
+            return true
+        }
+
+        // Skip `static var allTests` members since those are used for Linux test discovery.
+        if indexEntity.declarationKind == .varStatic, indexEntity.name == "allTests" {
+            let allTestCandidates = indexEntity.traverseEntitiesDepthFirst { _, subEntity -> Bool in
+                subEntity.value["key.is_test_candidate"] as? Bool == true
+            }
+
+            if allTestCandidates.contains(true) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func declarationOffset(for indexEntity: SourceKittenDictionary) -> ByteCount? {
         // Skip initializers, deinit, enum cases and subscripts since we can't reliably detect if they're used.
         let declarationKindsToSkip: Set<SwiftDeclarationKind> = [
             .enumelement,
@@ -133,11 +199,9 @@ private extension SwiftLintFile {
             .functionSubscript,
             .genericTypeParam,
         ]
-
         guard let stringKind = indexEntity.kind,
               stringKind.starts(with: "source.lang.swift.decl."),
               !stringKind.contains(".accessor."),
-              let usr = indexEntity.usr,
               let line = indexEntity.line,
               let column = indexEntity.column,
               let kind = indexEntity.declarationKind,
@@ -145,60 +209,7 @@ private extension SwiftLintFile {
         else {
             return nil
         }
-
-        if shouldIgnoreEntity(indexEntity, relatedUSRsToSkip: configuration.relatedUSRsToSkip) {
-            return nil
-        }
-
-        guard let nameOffset = stringView.byteOffset(forLine: line, bytePosition: column) else {
-            return nil
-        }
-
-        if !configuration.includePublicAndOpen,
-           [.public, .open].contains(editorOpen.propertyAtOffset(nameOffset, property: \.accessibility)) {
-            return nil
-        }
-
-        // Skip CodingKeys as they are used for Codable generation
-        if kind == .enum,
-           indexEntity.name == "CodingKeys",
-           case let allRelatedUSRs = indexEntity.traverseEntitiesDepthFirst(traverseBlock: { $1.usr }),
-           allRelatedUSRs.contains("s:s9CodingKeyP") {
-            return nil
-        }
-
-        // Skip `static var allTests` members since those are used for Linux test discovery.
-        if kind == .varStatic, indexEntity.name == "allTests" {
-            let allTestCandidates = indexEntity.traverseEntitiesDepthFirst { _, subEntity -> Bool in
-                subEntity.value["key.is_test_candidate"] as? Bool == true
-            }
-
-            if allTestCandidates.contains(true) {
-                return nil
-            }
-        }
-
-        let cursorInfo = cursorInfo(at: nameOffset, compilerArguments: compilerArguments)
-
-        if cursorInfo?.annotatedDeclaration?.contains("@objc ") == true {
-            return nil
-        }
-
-        // This works for both subclass overrides & protocol extension overrides.
-        if cursorInfo?.value["key.overrides"] != nil {
-            return nil
-        }
-
-        // Sometimes default protocol implementations don't have `key.overrides` set but they do have
-        // `key.related_decls`. The apparent exception is that related declarations also includes declarations
-        // with "related names", which appears to be similarly named declarations (i.e. overloads) that are
-        // programmatically unrelated to the current cursor-info declaration. Those similarly named declarations
-        // aren't in `key.related` so confirm that that one is also populated.
-        if cursorInfo?.value["key.related_decls"] != nil, indexEntity.value["key.related"] != nil {
-            return nil
-        }
-
-        return .init(usr: usr, nameOffset: nameOffset)
+        return stringView.byteOffset(forLine: line, bytePosition: column)
     }
 
     func cursorInfo(at byteOffset: ByteCount, compilerArguments: [String]) -> SourceKittenDictionary? {
@@ -227,6 +238,10 @@ private extension SwiftLintFile {
             return true
         }
 
+        return hasInterfaceBuilderAccessors(indexEntity)
+    }
+
+    private func hasInterfaceBuilderAccessors(_ indexEntity: SourceKittenDictionary) -> Bool {
         if !Set(indexEntity.enclosedSwiftAttributes).isDisjoint(with: [.ibinspectable, .iboutlet]) {
             if let getter = indexEntity.entities.first(where: { $0.declarationKind == .functionAccessorGetter }),
                !getter.isImplicit {

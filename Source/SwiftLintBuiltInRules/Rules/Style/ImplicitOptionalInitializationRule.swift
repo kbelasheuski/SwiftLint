@@ -75,38 +75,29 @@ private extension PatternBindingSyntax {
     func violationPosition(
         for configuration: ImplicitOptionalInitializationConfiguration
     ) -> AbsolutePosition? {
-        guard
-            let parent = parent?.parent?.as(VariableDeclSyntax.self),
-            parent.bindingSpecifier.tokenKind == .keyword(.var),
-            !parent.modifiers.contains(keyword: .lazy),
-            let typeAnnotation,
-            typeAnnotation.isOptionalType
-        else { return nil }
+        guard let parent = parent?.parent?.as(VariableDeclSyntax.self),
+              isOptionalStoredVariable(parent) else { return nil }
 
         if configuration.ignoreAttributes.contains(where: { parent.attributes.contains(attributeNamed: $0) }) {
             return nil
         }
 
-        // ignore properties with accessors unless they have only willSet or didSet
-        if let accessorBlock {
-            if let accessors = accessorBlock.accessors.as(AccessorDeclListSyntax.self) {
-                if accessors.contains(where: {
-                    $0.accessorSpecifier.tokenKind != .keyword(.willSet)
-                        && $0.accessorSpecifier.tokenKind != .keyword(.didSet)
-                }) {  // we have more than willSet or didSet
-                    return nil
-                }
-            } else {  // code block, i.e. getter
-                return nil
-            }
-        }
-
-        if (configuration.style == .never && !initializer.isNil)
-            || (configuration.style == .always && initializer.isNil) {
+        if (configuration.style == .always) == initializer.isNil {
             return positionAfterSkippingLeadingTrivia
         }
 
         return nil
+    }
+
+    private func isOptionalStoredVariable(_ variable: VariableDeclSyntax) -> Bool {
+        variable.bindingSpecifier.tokenKind == .keyword(.var) && !variable.modifiers.contains(keyword: .lazy)
+            && typeAnnotation?.isOptionalType == true && hasOnlyStoredPropertyAccessors()
+    }
+
+    private func hasOnlyStoredPropertyAccessors() -> Bool {
+        guard let accessorBlock else { return true }
+        guard let accessors = accessorBlock.accessors.as(AccessorDeclListSyntax.self) else { return false }
+        return accessors.allSatisfy { [.keyword(.willSet), .keyword(.didSet)].contains($0.accessorSpecifier.tokenKind) }
     }
 }
 

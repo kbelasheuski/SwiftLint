@@ -310,22 +310,20 @@ extension Configuration: Hashable {
     }
 
     public static func == (lhs: Configuration, rhs: Configuration) -> Bool {
-        lhs.includedPaths == rhs.includedPaths &&
-            lhs.excludedPaths == rhs.excludedPaths &&
-            lhs.indentation == rhs.indentation &&
-            lhs.warningThreshold == rhs.warningThreshold &&
-            lhs.reporter == rhs.reporter &&
-            lhs.basedOnCustomConfigurationFiles == rhs.basedOnCustomConfigurationFiles &&
-            lhs.cachePath == rhs.cachePath &&
-            lhs.rules == rhs.rules &&
-            lhs.fileGraph == rhs.fileGraph &&
-            lhs.allowZeroLintableFiles == rhs.allowZeroLintableFiles &&
-            lhs.strict == rhs.strict &&
-            lhs.lenient == rhs.lenient &&
-            lhs.baseline == rhs.baseline &&
-            lhs.writeBaseline == rhs.writeBaseline &&
-            lhs.checkForUpdates == rhs.checkForUpdates &&
-            lhs.rulesMode == rhs.rulesMode
+        lhs.hasSameLintSettings(as: rhs) && lhs.hasSameFileSettings(as: rhs)
+    }
+
+    private func hasSameFileSettings(as other: Configuration) -> Bool {
+        includedPaths == other.includedPaths && excludedPaths == other.excludedPaths
+            && basedOnCustomConfigurationFiles == other.basedOnCustomConfigurationFiles && cachePath == other.cachePath
+            && fileGraph == other.fileGraph && allowZeroLintableFiles == other.allowZeroLintableFiles
+            && baseline == other.baseline && writeBaseline == other.writeBaseline
+    }
+
+    private func hasSameLintSettings(as other: Configuration) -> Bool {
+        indentation == other.indentation && warningThreshold == other.warningThreshold
+            && reporter == other.reporter && rules == other.rules && rulesMode == other.rulesMode
+            && strict == other.strict && lenient == other.lenient && checkForUpdates == other.checkForUpdates
     }
 }
 

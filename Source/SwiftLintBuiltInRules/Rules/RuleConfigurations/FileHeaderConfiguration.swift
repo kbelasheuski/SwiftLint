@@ -50,6 +50,14 @@ struct FileHeaderConfiguration: SeverityBasedRuleConfiguration {
             }
         }
 
+        try configureForbiddenHeader(configuration)
+
+        if let severityString = configuration[$severityConfiguration.key] {
+            try severityConfiguration.apply(configuration: severityString)
+        }
+    }
+
+    private mutating func configureForbiddenHeader(_ configuration: [String: String]) throws(Issue) {
         if let forbiddenString = configuration[$forbiddenString.key] {
             self.forbiddenString = forbiddenString
             if !forbiddenString.contains(Self.fileNamePlaceholder) {
@@ -64,10 +72,6 @@ struct FileHeaderConfiguration: SeverityBasedRuleConfiguration {
             if !forbiddenPattern.contains(Self.fileNamePlaceholder) {
                 _forbiddenRegex = try .from(pattern: forbiddenPattern, for: Parent.identifier)
             }
-        }
-
-        if let severityString = configuration[$severityConfiguration.key] {
-            try severityConfiguration.apply(configuration: severityString)
         }
     }
 

@@ -99,20 +99,28 @@ open class DeclaredIdentifiersTrackingVisitor<Configuration: RuleConfiguration>:
             collectIdentifiers(from: whileStmt.conditions)
         } else if let pattern = grandParent.as(ForStmtSyntax.self)?.pattern {
             collectIdentifiers(from: pattern)
-        } else if let parameters = grandParent.as(FunctionDeclSyntax.self)?.signature.parameterClause.parameters {
-            collectIdentifiers(from: parameters)
-        } else if let parameters = grandParent.as(InitializerDeclSyntax.self)?.signature.parameterClause.parameters {
-            collectIdentifiers(from: parameters)
-        } else if let parameters = grandParent.as(SubscriptDeclSyntax.self)?.parameterClause.parameters {
-            collectIdentifiers(from: parameters)
-        } else if let closureParameters = parent.as(ClosureExprSyntax.self)?.signature?.parameterClause {
-            collectIdentifiers(from: closureParameters)
-        } else if let switchCase = parent.as(SwitchCaseSyntax.self)?.label.as(SwitchCaseLabelSyntax.self) {
-            collectIdentifiers(from: switchCase)
-        } else if let catchClause = grandParent.as(CatchClauseSyntax.self) {
-            collectIdentifiers(from: catchClause)
+         } else {
+            collectBodyIdentifiers(in: parent, owner: grandParent)
         }
         return .visitChildren
+    }
+
+    private func collectBodyIdentifiers(in parent: Syntax, owner: Syntax) {
+        if let parameters = declarationParameters(of: owner) {
+            collectIdentifiers(from: parameters)
+        } else if let closure = parent.as(ClosureExprSyntax.self), let parameters = closure.signature?.parameterClause {
+            collectIdentifiers(from: parameters)
+        } else if let switchCase = parent.as(SwitchCaseSyntax.self)?.label.as(SwitchCaseLabelSyntax.self) {
+            collectIdentifiers(from: switchCase)
+        } else if let catchClause = owner.as(CatchClauseSyntax.self) {
+            collectIdentifiers(from: catchClause)
+        }
+    }
+
+    private func declarationParameters(of node: Syntax) -> FunctionParameterListSyntax? {
+        node.as(FunctionDeclSyntax.self)?.signature.parameterClause.parameters
+            ?? node.as(InitializerDeclSyntax.self)?.signature.parameterClause.parameters
+            ?? node.as(SubscriptDeclSyntax.self)?.parameterClause.parameters
     }
 
     override open func visitPost(_: CodeBlockItemListSyntax) {

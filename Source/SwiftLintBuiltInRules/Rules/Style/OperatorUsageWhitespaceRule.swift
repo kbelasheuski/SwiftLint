@@ -61,20 +61,7 @@ struct OperatorUsageWhitespaceRule: OptInRule, CorrectableRule, SourceKitFreeRul
     }
 
     private func isAlignedConstant(in byteRange: ByteRange, file: SwiftLintFile) -> Bool {
-        // Make sure we have match with assignment operator and with spaces before it
-        guard let matchedString = file.stringView.substringWithByteRange(byteRange) else {
-            return false
-        }
-        let equalityOperatorRegex = regex("\\s+=\\s")
-
-        guard let match = equalityOperatorRegex.firstMatch(
-                in: matchedString,
-                options: [],
-                range: matchedString.fullNSRange),
-              match.range == matchedString.fullNSRange
-        else {
-            return false
-        }
+        guard isSpacedAssignment(in: byteRange, file: file) else { return false }
 
         guard let (lineNumber, _) = file.stringView.lineAndCharacter(forByteOffset: byteRange.upperBound),
               case let lineIndex = lineNumber - 1, lineIndex >= 0 else {
@@ -108,6 +95,16 @@ struct OperatorUsageWhitespaceRule: OptInRule, CorrectableRule, SourceKitFreeRul
         }
 
         return false
+    }
+
+    private func isSpacedAssignment(in byteRange: ByteRange, file: SwiftLintFile) -> Bool {
+        // Make sure we have match with assignment operator and with spaces before it
+        guard let matchedString = file.stringView.substringWithByteRange(byteRange) else {
+            return false
+        }
+        let equalityOperatorRegex = regex("\\s+=\\s")
+        let range = matchedString.fullNSRange
+        return equalityOperatorRegex.firstMatch(in: matchedString, range: range)?.range == range
     }
 }
 
@@ -170,24 +167,15 @@ private class OperatorUsageWhitespaceVisitor: SyntaxVisitor {
             return nil
         }
 
-        let noSpacingBefore = previousToken.trailingTrivia.isEmpty && operatorToken.leadingTrivia.isEmpty
-        let noSpacingAfter = operatorToken.trailingTrivia.isEmpty && nextToken.leadingTrivia.isEmpty
-        let noSpacing = noSpacingBefore || noSpacingAfter
+        let noSpacing = hasNoSpace(between: previousToken, and: operatorToken)
+            || hasNoSpace(between: operatorToken, and: nextToken)
 
         let operatorText = operatorToken.text
         if noSpacing, allowedNoSpaceOperators.contains(operatorText) {
             return nil
         }
 
-        let tooMuchSpacingBefore = previousToken.trailingTrivia.containsTooMuchWhitespacing &&
-            !operatorToken.leadingTrivia.containsNewlines()
-        let tooMuchSpacingAfter = operatorToken.trailingTrivia.containsTooMuchWhitespacing &&
-            !operatorToken.trailingTrivia.containsNewlines()
-
-        let tooMuchSpacing = (tooMuchSpacingBefore || tooMuchSpacingAfter) &&
-            !operatorToken.leadingTrivia.containsComments &&
-            !operatorToken.trailingTrivia.containsComments &&
-            !nextToken.leadingTrivia.containsComments
+        let tooMuchSpacing = hasExcessSpacing(around: operatorToken, previous: previousToken, next: nextToken)
 
         guard noSpacing || tooMuchSpacing else {
             return nil
@@ -202,6 +190,26 @@ private class OperatorUsageWhitespaceVisitor: SyntaxVisitor {
 
         let correction = allowedNoSpaceOperators.contains(operatorText) ? operatorText : " \(operatorText) "
         return (range, correction)
+    }
+
+    private func hasNoSpace(between lhs: TokenSyntax, and rhs: TokenSyntax) -> Bool {
+        lhs.trailingTrivia.isEmpty && rhs.leadingTrivia.isEmpty
+    }
+
+    private func hasExcessSpacing(
+        around operatorToken: TokenSyntax,
+        previous previousToken: TokenSyntax,
+        next nextToken: TokenSyntax
+    ) -> Bool {
+        let tooMuchSpacingBefore = previousToken.trailingTrivia.containsTooMuchWhitespacing &&
+            !operatorToken.leadingTrivia.containsNewlines()
+        let tooMuchSpacingAfter = operatorToken.trailingTrivia.containsTooMuchWhitespacing &&
+            !operatorToken.trailingTrivia.containsNewlines()
+
+        return (tooMuchSpacingBefore || tooMuchSpacingAfter) &&
+            !operatorToken.leadingTrivia.containsComments &&
+            !operatorToken.trailingTrivia.containsComments &&
+            !nextToken.leadingTrivia.containsComments
     }
 }
 

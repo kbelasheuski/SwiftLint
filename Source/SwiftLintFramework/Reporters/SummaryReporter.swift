@@ -18,7 +18,6 @@ struct SummaryReporter: Reporter {
 // MARK: - SwiftyTextTable
 
 private extension TextTable {
-    // swiftlint:disable:next function_body_length
     init(violations: [StyleViolation]) {
         let numberOfWarningsHeader = "warnings"
         let numberOfErrorsHeader = "errors"
@@ -36,36 +35,23 @@ private extension TextTable {
         ]
         self.init(columns: columns)
 
-        let ruleIdentifiersToViolationsMap = violations.group { $0.ruleIdentifier }
-        let sortedRuleIdentifiers = ruleIdentifiersToViolationsMap.sorted { lhs, rhs in
-            let count1 = lhs.value.count
-            let count2 = rhs.value.count
-            if count1 > count2 {
-                return true
-            }
-            if count1 == count2 {
-                return lhs.key < rhs.key
-            }
-            return false
-        }.map(\.key)
+        let grouped = violations.group { $0.ruleIdentifier }
+        let sortedGroups = grouped.sorted { lhs, rhs in
+            if lhs.value.count == rhs.value.count { return lhs.key < rhs.key }
+            return lhs.value.count > rhs.value.count
+        }
 
         var totalNumberOfWarnings = 0
         var totalNumberOfErrors = 0
 
-        for ruleIdentifier in sortedRuleIdentifiers {
-            guard let ruleIdentifier = ruleIdentifiersToViolationsMap[ruleIdentifier]?.first?.ruleIdentifier else {
-                continue
-            }
-
+        for (ruleIdentifier, violations) in sortedGroups {
             let rule = RuleRegistry.shared.rule(forID: ruleIdentifier)
-            let violations = ruleIdentifiersToViolationsMap[ruleIdentifier]
-            let numberOfWarnings = violations?.filter { $0.severity == .warning }.count ?? 0
-            let numberOfErrors = violations?.filter { $0.severity == .error }.count ?? 0
+            let numberOfWarnings = violations.filter { $0.severity == .warning }.count
+            let numberOfErrors = violations.filter { $0.severity == .error }.count
             let numberOfViolations = numberOfWarnings + numberOfErrors
             totalNumberOfWarnings += numberOfWarnings
             totalNumberOfErrors += numberOfErrors
-            let ruleViolations = ruleIdentifiersToViolationsMap[ruleIdentifier] ?? []
-            let numberOfFiles = Set(ruleViolations.map(\.location.file)).count
+            let numberOfFiles = Set(violations.map(\.location.file)).count
 
             addRow(values: [
                 ruleIdentifier,

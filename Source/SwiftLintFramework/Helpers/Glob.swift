@@ -104,7 +104,7 @@ struct Glob {
                         String(decodingCString: $0, as: UTF16.self)
                     }
                 }
-                if name == "." || name == ".." { continue }
+                if [".", ".."].contains(name) { continue }
                 let isDir = (ffd.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY)) != 0
                 let matchedURL = base.appending(path: name, directoryHint: isDir ? .isDirectory : .inferFromPath)
 
@@ -148,21 +148,7 @@ struct Glob {
             return []
         }
         let searchPath = firstPart.isEmpty ? URL.cwd : firstPart.url(directoryHint: .isDirectory)
-        let enumerator = FileManager.default.enumerator(
-            at: searchPath,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            errorHandler: { _, error in
-                Issue.genericWarning("Error parsing file system item: \(error)").print()
-                return true
-            }
-        )
-        var directories = enumerator?.compactMap { item -> URL? in
-            guard let url = item as? URL,
-                  (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
-                return nil
-            }
-            return url
-        } ?? []
+        var directories = globstarDirectories(at: searchPath)
 
         // Check the base directory for the glob star as well.
         directories.insert(firstPart.url(directoryHint: .isDirectory), at: 0)
@@ -181,6 +167,24 @@ struct Glob {
         }
 
         return results
+    }
+
+    private static func globstarDirectories(at searchPath: URL) -> [URL] {
+        let enumerator = FileManager.default.enumerator(
+            at: searchPath,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            errorHandler: { _, error in
+                Issue.genericWarning("Error parsing file system item: \(error)").print()
+                return true
+            }
+        )
+        return enumerator?.compactMap { item -> URL? in
+            guard let url = item as? URL,
+                  (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+                return nil
+            }
+            return url
+        } ?? []
     }
 
 #if !os(Windows)

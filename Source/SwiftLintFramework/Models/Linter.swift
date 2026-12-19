@@ -43,14 +43,10 @@ private extension Rule {
             guard !isEnabled(in: region, for: disabledRuleIdentifier.stringRepresentation) else {
                 continue
             }
-            var disableCommandValid = false
-            for violation in allViolations where region.contains(violation.location) {
-                if canBeDisabled(violation: violation, by: disabledRuleIdentifier) {
-                    disableCommandValid = true
-                    break
-                }
+            let hasViolation = allViolations.contains {
+                region.contains($0.location) && canBeDisabled(violation: $0, by: disabledRuleIdentifier)
             }
-            if !disableCommandValid {
+            if !hasViolation {
                 let reason = superfluousDisableCommandRule.reason(
                     forRuleIdentifier: disabledRuleIdentifier.stringRepresentation
                 )

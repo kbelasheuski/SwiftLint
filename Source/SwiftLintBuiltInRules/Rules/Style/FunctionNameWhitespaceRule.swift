@@ -35,21 +35,7 @@ private extension FunctionNameWhitespaceRule {
         }
 
         private func validateFunctionNameTrailingTrivia(node: FunctionDeclSyntax) {
-            let nameTrailingTrivia = node.name.trailingTrivia
-            let replacement: String? =
-                if node.isOperatorDeclaration {
-                    nameTrailingTrivia.isNotSingleSpaceWithoutComments ? " " : nil
-                } else {
-                    switch configuration.genericSpacing {
-                    case .noSpace where nameTrailingTrivia.isNotEmptyWithoutComments: ""
-                    case .leadingSpace where nameTrailingTrivia.isNotSingleSpaceWithoutComments: " "
-                    case .trailingSpace where nameTrailingTrivia.isNotEmptyWithoutComments: ""
-                    case .leadingTrailingSpace where nameTrailingTrivia.isNotSingleSpaceWithoutComments: " "
-                    default: nil
-                    }
-                }
-
-            guard let replacement else { return }
+            guard let replacement = trailingSpaceReplacement(for: node) else { return }
             violations.append(
                 .init(
                     position: node.name.endPositionBeforeTrailingTrivia,
@@ -63,6 +49,14 @@ private extension FunctionNameWhitespaceRule {
                     )
                 )
             )
+        }
+
+        private func trailingSpaceReplacement(for node: FunctionDeclSyntax) -> String? {
+            let trivia = node.name.trailingTrivia
+            let requiresSpace = node.isOperatorDeclaration
+                || [.leadingSpace, .leadingTrailingSpace].contains(configuration.genericSpacing)
+            if requiresSpace { return trivia.isNotSingleSpaceWithoutComments ? " " : nil }
+            return trivia.isNotEmptyWithoutComments ? "" : nil
         }
 
         private func validateFuncKeywordSpacing(for node: FunctionDeclSyntax) {

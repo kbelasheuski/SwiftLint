@@ -154,6 +154,14 @@ private extension PreferConditionListRule {
                     index += 1
                 }
             }
+            parenthesizeTrailingClosures(in: &elements, at: modifiedIndices)
+            return super.visit(ConditionElementListSyntax(elements))
+        }
+
+        private func parenthesizeTrailingClosures(
+            in elements: inout [ConditionElementSyntax],
+            at modifiedIndices: Set<Int>
+        ) {
             for (index, element) in elements.enumerated() where modifiedIndices.contains(index) {
                 if case let .expression(expr) = element.condition {
                     // If the expression contains function calls with trailing closures, we need to wrap them in
@@ -167,7 +175,6 @@ private extension PreferConditionListRule {
                     )
                 }
             }
-            return super.visit(ConditionElementListSyntax(elements))
         }
     }
 }

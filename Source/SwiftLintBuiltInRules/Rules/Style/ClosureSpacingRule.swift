@@ -77,6 +77,20 @@ private extension ClosureSpacingRule {
             if violations.leftBraceLeftSpace {
                 node.leftBrace = node.leftBrace.with(\.leadingTrivia, .spaces(1))
             }
+            adjustInnerSpacing(of: &node, violations: violations)
+            if violations.rightBraceRightSpace {
+                node.rightBrace = node.rightBrace.with(\.trailingTrivia, .spaces(1))
+            }
+            if violations.hasViolations {
+                numberOfCorrections += 1
+            }
+            return super.visit(node)
+        }
+
+        private func adjustInnerSpacing(
+            of node: inout ClosureExprSyntax,
+            violations: ClosureSpacingRuleClosureViolations
+        ) {
             let wrapsOnlyTrivia = node.leftBrace.nextToken(viewMode: .sourceAccurate)?.id == node.rightBrace.id
             if wrapsOnlyTrivia {
                 let trivia = node.leftBrace.trailingTrivia
@@ -98,13 +112,6 @@ private extension ClosureSpacingRule {
                     node.rightBrace = node.rightBrace.with(\.leadingTrivia, .spaces(1))
                 }
             }
-            if violations.rightBraceRightSpace {
-                node.rightBrace = node.rightBrace.with(\.trailingTrivia, .spaces(1))
-            }
-            if violations.hasViolations {
-                numberOfCorrections += 1
-            }
-            return super.visit(node)
         }
     }
 }

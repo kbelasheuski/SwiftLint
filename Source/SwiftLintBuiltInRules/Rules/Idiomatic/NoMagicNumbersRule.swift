@@ -365,33 +365,29 @@ private extension ExprSyntaxProtocol {
     }
 
     func isPartOfUIColorInitializer() -> Bool {
-        guard let param = parent?.as(LabeledExprSyntax.self),
-              let label = param.label?.text else {
-            return false
-        }
+        guard let param = parent?.as(LabeledExprSyntax.self), let label = param.label?.text,
+              let call = param.parent?.as(LabeledExprListSyntax.self)?.parent else { return false }
+        if let function = call.as(FunctionCallExprSyntax.self) { return isUIColorInitializer(function, label: label) }
+        return isColorLiteral(call, label: label)
+    }
+
+    private func isColorLiteral(_ call: Syntax, label: String) -> Bool {
+        ["red", "green", "blue", "alpha"].contains(label)
+            && call.as(MacroExpansionExprSyntax.self)?.macroName.text == "colorLiteral"
+    }
+
+    private func isUIColorInitializer(_ call: FunctionCallExprSyntax, label: String) -> Bool {
         let uiColorInitializerLabels = [
             "white", "alpha", "red", "displayP3Red", "green", "blue", "hue",
             "saturation", "brightness", "cgColor", "ciColor", "resource", "patternImage",
         ]
-        if uiColorInitializerLabels.contains(label),
-           let call = param.parent?.as(LabeledExprListSyntax.self)?.parent?.as(FunctionCallExprSyntax.self) {
-            if let calledExpr = call.calledExpression.as(DeclReferenceExprSyntax.self),
-               calledExpr.baseName.text == "UIColor" {
-                return true
-            }
-            if let memberAccess = call.calledExpression.as(MemberAccessExprSyntax.self),
-               let baseExpr = memberAccess.base?.as(DeclReferenceExprSyntax.self),
-               baseExpr.baseName.text == "UIColor",
-               memberAccess.declName.baseName.text == "init" {
-                return true
-            }
+        guard uiColorInitializerLabels.contains(label) else { return false }
+        if let reference = call.calledExpression.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.text == "UIColor"
         }
-        if ["red", "green", "blue", "alpha"].contains(label),
-           let call = param.parent?.as(LabeledExprListSyntax.self)?.parent?.as(MacroExpansionExprSyntax.self),
-           call.macroName.text == "colorLiteral" {
-            return true
-        }
-        return false
+        guard let member = call.calledExpression.as(MemberAccessExprSyntax.self),
+              let base = member.base?.as(DeclReferenceExprSyntax.self) else { return false }
+        return base.baseName.text == "UIColor" && member.declName.baseName.text == "init"
     }
 }
 

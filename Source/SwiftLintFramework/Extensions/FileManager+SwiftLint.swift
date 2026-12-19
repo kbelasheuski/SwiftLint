@@ -110,26 +110,26 @@ extension FileManager: LintableFileManager {
         var files = [URL]()
         var directoriesToWalk = [URL]()
 
-        for case var element as URL in enumerator {
-            var resourceValues = try? element.resourceValues(forKeys: Self.enumeratorProperties)
-            if resourceValues?.isSymbolicLink == true {
-                element = element.standardizedFileURL
-                if excluder.excludes(path: element) {
-                    continue
-                }
-                element.resolveSymlinksInPath()
-                resourceValues = try? element.resourceValues(forKeys: Self.enumeratorProperties)
-            }
-            if resourceValues?.isRegularFile == true {
-                if element.pathExtension == "swift", !excluder.excludes(path: element) {
-                    files.append(element)
-                }
-            } else if resourceValues != nil, !excluder.excludes(path: element) {
+        for case let candidate as URL in enumerator {
+            guard let (element, values) = resolvedEntry(candidate, excluder: excluder) else { continue }
+            if values.isRegularFile == true {
+                if element.pathExtension == "swift", !excluder.excludes(path: element) { files.append(element) }
+            } else if !excluder.excludes(path: element) {
                 directoriesToWalk.append(element)
             }
         }
 
         return files + directoriesToWalk.parallelFlatMap { collectFiles(atPath: $0, excluder: excluder) }
+    }
+
+    private func resolvedEntry(_ entry: URL, excluder: Excluder) -> (URL, URLResourceValues)? {
+        guard let values = try? entry.resourceValues(forKeys: Self.enumeratorProperties) else { return nil }
+        guard values.isSymbolicLink == true else { return (entry, values) }
+        var target = entry.standardizedFileURL
+        guard !excluder.excludes(path: target) else { return nil }
+        target.resolveSymlinksInPath()
+        guard let resolved = try? target.resourceValues(forKeys: Self.enumeratorProperties) else { return nil }
+        return (target, resolved)
     }
 
     public func modificationDate(forFileAtPath path: URL) -> Date? {

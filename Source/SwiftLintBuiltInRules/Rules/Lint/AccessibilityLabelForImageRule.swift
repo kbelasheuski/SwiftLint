@@ -141,25 +141,7 @@ private extension FunctionCallExprSyntax {
             // Check function calls for exempting patterns
             guard let funcCall = node.as(FunctionCallExprSyntax.self) else { continue }
 
-            // Check for accessibility modifiers
-            if let memberAccess = funcCall.calledExpression.as(MemberAccessExprSyntax.self) {
-                let modifierName = memberAccess.declName.baseName.text
-
-                if funcCall.isDirectAccessibilityModifier(modifierName) ||
-                    funcCall.isContainerExemptingModifier(modifierName) {
-                    return true
-                }
-            }
-
-            // Check for inherently exempting containers
-            if funcCall.isInherentlyExemptingContainer() {
-                return true
-            }
-
-            // Check container views with accessibility modifiers
-            if funcCall.isContainerView(), funcCall.hasAccessibilityModifiersInChain() {
-                return true
-            }
+            if funcCall.exemptsImageFromLabel() { return true }
 
             // Stop early at statement boundaries for performance
             if node.parent?.is(StmtSyntax.self) == true {
@@ -228,6 +210,14 @@ private extension FunctionCallExprSyntax {
         }
     }
 
+    private func exemptsImageFromLabel() -> Bool {
+        if let member = calledExpression.as(MemberAccessExprSyntax.self) {
+            let name = member.declName.baseName.text
+            if isDirectAccessibilityModifier(name) || isContainerExemptingModifier(name) { return true }
+        }
+        return isInherentlyExemptingContainer() || (isContainerView() && hasAccessibilityModifiersInChain())
+    }
+
     /// Checks for modifiers that make a container exempt its children from individual accessibility
     func isContainerExemptingModifier(_ name: String) -> Bool {
         guard name == "accessibilityElement" else { return false }
@@ -267,26 +257,7 @@ private extension FunctionCallExprSyntax {
         var currentNode: Syntax? = Syntax(self)
 
         while let node = currentNode {
-            // Trailing closure syntax: Label { text } icon: { image }
-            // The `icon:` part is a MultipleTrailingClosureElementSyntax whose
-            // parent is MultipleTrailingClosureElementListSyntax, grandparent is the Label call.
-            if let trailingClosure = node.as(MultipleTrailingClosureElementSyntax.self),
-               trailingClosure.label.text == "icon",
-               let funcCall = trailingClosure.parent?.parent?.as(FunctionCallExprSyntax.self),
-               let identifier = funcCall.calledExpression.as(DeclReferenceExprSyntax.self),
-               identifier.baseName.text == "Label" {
-                return true
-            }
-
-            // Regular argument syntax: Label(content: { text }, icon: { image })
-            if let labeledExpr = node.as(LabeledExprSyntax.self),
-               labeledExpr.label?.text == "icon",
-               let argList = labeledExpr.parent?.as(LabeledExprListSyntax.self),
-               let funcCall = argList.parent?.as(FunctionCallExprSyntax.self),
-               let identifier = funcCall.calledExpression.as(DeclReferenceExprSyntax.self),
-               identifier.baseName.text == "Label" {
-                return true
-            }
+            if isLabelIconArgument(node) { return true }
 
             if node.parent?.is(DeclSyntax.self) == true {
                 break
@@ -296,6 +267,24 @@ private extension FunctionCallExprSyntax {
         }
 
         return false
+    }
+
+    private func isLabelIconArgument(_ node: Syntax) -> Bool {
+        if let closure = node.as(MultipleTrailingClosureElementSyntax.self) {
+            guard closure.label.text == "icon" else { return false }
+        } else if let argument = node.as(LabeledExprSyntax.self) {
+            guard argument.label?.text == "icon", argument.parent?.is(LabeledExprListSyntax.self) == true else {
+                return false
+            }
+        } else {
+            return false
+        }
+        return isLabelCall(node.parent?.parent)
+    }
+
+    private func isLabelCall(_ node: Syntax?) -> Bool {
+        let call = node?.as(FunctionCallExprSyntax.self)
+        return call?.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text == "Label"
     }
 
     /// Check if this container has direct accessibility treatment

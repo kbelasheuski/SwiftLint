@@ -42,46 +42,48 @@ struct ColonRule: SubstitutionCorrectableRule, SourceKitFreeRule {
                     return nil
                 }
 
-                // [:]
-                if previous.tokenKind == .leftSquare,
-                   next.tokenKind == .rightSquare,
-                   previous.trailingTrivia.isEmpty,
-                   current.leadingTrivia.isEmpty,
-                   current.trailingTrivia.isEmpty,
-                   next.leadingTrivia.isEmpty {
-                    return nil
-                }
+                if isEmptyDictionary(previous: previous, colon: current, next: next) { return nil }
 
                 if previous.trailingTrivia.isNotEmpty, !previous.trailingTrivia.containsBlockComments() {
                     let start = ByteCount(previous.endPositionBeforeTrailingTrivia)
                     let end = ByteCount(current.endPosition)
                     return ByteRange(location: start, length: end - start)
                 }
-                if current.trailingTrivia != [.spaces(1)], !next.leadingTrivia.containsNewlines() {
-                    if case .spaces(1) = current.trailingTrivia.first {
-                        return nil
-                    }
-
-                    let flexibleRightSpacing = configuration.flexibleRightSpacing ||
-                        caseStatementPositions.contains(current.position)
-                    if flexibleRightSpacing, current.trailingTrivia.isNotEmpty {
-                        return nil
-                    }
-
-                    let length: ByteCount
-                    if case let .spaces(spaces) = current.trailingTrivia.first {
-                        length = ByteCount(spaces + 1)
-                    } else {
-                        length = 1
-                    }
-
-                    return ByteRange(location: ByteCount(current.position), length: length)
-                }
-                return nil
+                let inCase = caseStatementPositions.contains(current.position)
+                return rightSpacingViolation(at: current, next: next, inCase: inCase)
             }
             .compactMap { byteRange in
                 file.stringView.byteRangeToNSRange(byteRange)
             }
+    }
+
+    private func rightSpacingViolation(at current: TokenSyntax, next: TokenSyntax, inCase: Bool) -> ByteRange? {
+        if current.trailingTrivia != [.spaces(1)], !next.leadingTrivia.containsNewlines() {
+            if case .spaces(1) = current.trailingTrivia.first {
+                return nil
+            }
+
+            let flexibleRightSpacing = configuration.flexibleRightSpacing || inCase
+            if flexibleRightSpacing, current.trailingTrivia.isNotEmpty {
+                return nil
+            }
+
+            let length: ByteCount
+            if case let .spaces(spaces) = current.trailingTrivia.first {
+                length = ByteCount(spaces + 1)
+            } else {
+                length = 1
+            }
+
+            return ByteRange(location: ByteCount(current.position), length: length)
+        }
+        return nil
+    }
+
+    private func isEmptyDictionary(previous: TokenSyntax, colon: TokenSyntax, next: TokenSyntax) -> Bool {
+        previous.tokenKind == .leftSquare && next.tokenKind == .rightSquare
+            && previous.trailingTrivia.isEmpty && colon.leadingTrivia.isEmpty
+            && colon.trailingTrivia.isEmpty && next.leadingTrivia.isEmpty
     }
 
     func substitution(for violationRange: NSRange, in _: SwiftLintFile) -> (NSRange, String)? {

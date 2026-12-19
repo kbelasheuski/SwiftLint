@@ -44,8 +44,7 @@ struct SwitchCaseAlignmentRule: Rule {
 extension SwitchCaseAlignmentRule {
     final class Visitor: ViolationsSyntaxVisitor<ConfigurationType> {
         override func visitPost(_ node: SwitchExprSyntax) {
-            guard node.cases.isNotEmpty,
-                  let firstCasePosition = node.cases.first?.positionAfterSkippingLeadingTrivia
+            guard let firstCasePosition = node.cases.first?.positionAfterSkippingLeadingTrivia
             else {
                 return
             }
@@ -66,11 +65,7 @@ extension SwitchCaseAlignmentRule {
                 let casePosition = `case`.positionAfterSkippingLeadingTrivia
                 let caseColumn = locationConverter.location(for: casePosition).column
 
-                let hasViolation = (configuration.indentedCases && caseColumn <= closingBraceColumn) ||
-                    (!configuration.indentedCases && caseColumn != closingBraceColumn) ||
-                    (configuration.indentedCases && caseColumn != firstCaseColumn)
-
-                guard hasViolation else {
+                guard isMisaligned(caseColumn, firstCase: firstCaseColumn, closingBrace: closingBraceColumn) else {
                     continue
                 }
 
@@ -82,6 +77,11 @@ extension SwitchCaseAlignmentRule {
 
                 violations.append(ReasonedRuleViolation(position: casePosition, reason: reason))
             }
+        }
+
+        private func isMisaligned(_ column: Int, firstCase: Int, closingBrace: Int) -> Bool {
+            if configuration.indentedCases { return column <= closingBrace || column != firstCase }
+            return column != closingBrace
         }
     }
 

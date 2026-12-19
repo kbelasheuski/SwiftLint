@@ -27,42 +27,39 @@ struct LineLengthRule: Rule {
 
 private extension LineLengthRule {
     final class Visitor: ViolationsSyntaxVisitor<ConfigurationType> {
-        // To store line numbers that should be ignored based on configuration
-        private var functionDeclarationLines = Set<Int>()
-        private var commentOnlyLines = Set<Int>()
-        private var interpolatedStringLines = Set<Int>()
-        private var multilineStringLines = Set<Int>()
-        private var regexLiteralLines = Set<Int>()
+        private var ignoredLines = Set<Int>()
 
         override func visit(_ node: SourceFileSyntax) -> SyntaxVisitorContinueKind {
+            ignoredLines.removeAll(keepingCapacity: true)
+
             // Populate declaration lines for functions and macros when ignoring function declarations
             if configuration.ignoresFunctionDeclarations {
                 let funcVisitor = FunctionLineVisitor(locationConverter: locationConverter)
-                functionDeclarationLines = funcVisitor.walk(tree: node, handler: \.lines)
+                ignoredLines.formUnion(funcVisitor.walk(tree: node, handler: \.lines))
             }
 
             // Populate multilineStringLines if ignores_multiline_strings is true
             if configuration.ignoresMultilineStrings {
                 let stringVisitor = MultilineStringLiteralVisitor(locationConverter: locationConverter)
-                multilineStringLines = stringVisitor.walk(tree: node, handler: \.linesSpanned)
+                ignoredLines.formUnion(stringVisitor.walk(tree: node, handler: \.linesSpanned))
             }
 
             // Populate interpolatedStringLines if ignores_interpolated_strings is true
             if configuration.ignoresInterpolatedStrings {
                 let interpVisitor = InterpolatedStringLineVisitor(locationConverter: locationConverter)
-                interpolatedStringLines = interpVisitor.walk(tree: node, handler: \.lines)
+                ignoredLines.formUnion(interpVisitor.walk(tree: node, handler: \.lines))
             }
 
             // Populate commentOnlyLines if ignores_comments is true
             if configuration.ignoresComments {
                 let commentVisitor = CommentLinesVisitor(locationConverter: locationConverter)
-                commentOnlyLines = commentVisitor.walk(tree: node, handler: \.commentOnlyLines)
+                ignoredLines.formUnion(commentVisitor.walk(tree: node, handler: \.commentOnlyLines))
             }
 
             // Populate regexLiteralLines if ignores_regex_literals is true
             if configuration.ignoresRegexLiterals {
                 let regexVisitor = RegexLiteralVisitor(locationConverter: locationConverter)
-                regexLiteralLines = regexVisitor.walk(tree: node, handler: \.lines)
+                ignoredLines.formUnion(regexVisitor.walk(tree: node, handler: \.lines))
             }
 
             return .skipChildren // We'll do the main processing in visitPost
@@ -80,22 +77,7 @@ private extension LineLengthRule {
                     continue
                 }
 
-                // Apply ignore configurations
-                if configuration.ignoresFunctionDeclarations, functionDeclarationLines.contains(line.index) {
-                    continue
-                }
-                if configuration.ignoresComments, commentOnlyLines.contains(line.index) {
-                    continue
-                }
-                if configuration.ignoresInterpolatedStrings, interpolatedStringLines.contains(line.index) {
-                    continue
-                }
-                if configuration.ignoresMultilineStrings, multilineStringLines.contains(line.index) {
-                    continue
-                }
-                if configuration.ignoresRegexLiterals, regexLiteralLines.contains(line.index) {
-                    continue
-                }
+                if ignoredLines.contains(line.index) { continue }
                 if configuration.excludedLinesPatterns.contains(where: {
                     regex($0).firstMatch(in: line.content, range: line.content.fullNSRange) != nil
                 }) {

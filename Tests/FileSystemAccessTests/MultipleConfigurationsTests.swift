@@ -503,13 +503,19 @@ struct MultipleConfigurationsTests { // swiftlint:disable:this type_body_length
         guard let issue else {
             return
         }
-        let ruleIdentifier = ruleType.identifier
 
         guard disabledRules.isEmpty, optInRules.isEmpty else {
-            #expect(issue == Issue.ruleDisabledInDisabledRules(ruleID: ruleIdentifier))
+            #expect(issue == Issue.ruleDisabledInDisabledRules(ruleID: ruleType.identifier))
             return
         }
 
+        checkParentIssue(issue, parentConfiguration: parentConfiguration, ruleType: ruleType)
+    }
+
+    private func checkParentIssue(
+        _ issue: SwiftLintFramework.Issue, parentConfiguration: Configuration?, ruleType: any Rule.Type
+    ) {
+        let ruleIdentifier = ruleType.identifier
         if parentConfiguration == nil ||
             parentConfiguration == Configuration.emptyDefaultConfiguration() {
             #expect(issue == Issue.ruleNotEnabledInOptInRules(ruleID: ruleIdentifier))

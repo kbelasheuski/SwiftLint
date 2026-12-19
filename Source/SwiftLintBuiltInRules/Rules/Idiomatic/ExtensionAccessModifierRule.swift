@@ -203,20 +203,8 @@ private extension ExtensionAccessModifierRule {
                 return
             }
 
-            var areAllACLsEqual = true
-            var aclTokens = [(position: AbsolutePosition, acl: ACL)]()
-
-            for decl in node.memberBlock.expandingIfConfigs() {
-                let modifiers = decl.asProtocol((any WithModifiersSyntax).self)?.modifiers
-                let aclToken = modifiers?.accessLevelModifier()?.name
-                let acl = ACL.from(tokenKind: aclToken?.tokenKind)
-                if areAllACLsEqual, acl != aclTokens.last?.acl, aclTokens.isNotEmpty {
-                    areAllACLsEqual = false
-                }
-                aclTokens.append((decl.positionAfterSkippingLeadingTrivia, acl))
-            }
-
-            guard areAllACLsEqual, let lastACL = aclTokens.last else {
+            let aclTokens = node.memberBlock.expandingIfConfigs().map(memberAccess)
+            guard let lastACL = aclTokens.last, aclTokens.allSatisfy({ $0.acl == lastACL.acl }) else {
                 return
             }
 
@@ -230,6 +218,12 @@ private extension ExtensionAccessModifierRule {
             } else if !isAllowedACL {
                 violations.append(node.extensionKeyword.positionAfterSkippingLeadingTrivia)
             }
+        }
+
+        private func memberAccess(_ decl: DeclSyntax) -> (position: AbsolutePosition, acl: ACL) {
+            let modifiers = decl.asProtocol((any WithModifiersSyntax).self)?.modifiers
+            let token = modifiers?.accessLevelModifier()?.name
+            return (decl.positionAfterSkippingLeadingTrivia, ACL.from(tokenKind: token?.tokenKind))
         }
     }
 }

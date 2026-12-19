@@ -79,31 +79,16 @@ private extension RedundantSetAccessControlRule {
                 return
             }
 
-            if setAccessor.name.tokenKind == .keyword(.fileprivate),
-               modifiers.getAccessor == nil,
-               let closestDeclModifiers = node.closestDecl()?.modifiers {
-                let closestDeclIsFilePrivate = closestDeclModifiers.contains {
-                    $0.name.tokenKind == .keyword(.fileprivate)
-                }
-
-                if closestDeclIsFilePrivate {
+            guard modifiers.getAccessor == nil, let enclosing = node.closestDecl()?.modifiers else { return }
+            let access = setAccessor.name.tokenKind
+            switch access {
+            case .keyword(.fileprivate), .keyword(.internal):
+                let inheritsInternal = access == .keyword(.internal) && enclosing.isEmpty
+                if inheritsInternal || enclosing.contains(where: { $0.name.tokenKind == access }) {
                     violations.append(modifiers.positionAfterSkippingLeadingTrivia)
-                    return
                 }
-            }
-
-            if setAccessor.name.tokenKind == .keyword(.internal),
-               modifiers.getAccessor == nil,
-               let closesDecl = node.closestDecl(),
-               let closestDeclModifiers = closesDecl.modifiers {
-                let closestDeclIsInternal = closestDeclModifiers.isEmpty || closestDeclModifiers.contains {
-                    $0.name.tokenKind == .keyword(.internal)
-                }
-
-                if closestDeclIsInternal {
-                    violations.append(modifiers.positionAfterSkippingLeadingTrivia)
-                    return
-                }
+            default:
+                break
             }
         }
     }

@@ -143,38 +143,40 @@ private extension StrictFilePrivateRule {
             guard node.name.tokenKind == .keyword(.fileprivate), let grandparent = node.parent?.parent else {
                 return
             }
-            guard grandparent.is(FunctionDeclSyntax.self) || grandparent.is(VariableDeclSyntax.self) else {
-                violations.append(node.positionAfterSkippingLeadingTrivia)
-                return
+            if implementsProtocolRequirement(grandparent, modifier: node) { return }
+            violations.append(node.positionAfterSkippingLeadingTrivia)
+        }
+
+        private func implementsProtocolRequirement(_ decl: Syntax, modifier: DeclModifierSyntax) -> Bool {
+            switch decl.as(SyntaxEnum.self) {
+            case let .functionDecl(function):
+                return protocolMembers(for: modifier).contains(.method(function.name.text))
+            case let .variableDecl(variable):
+                let members = protocolMembers(for: modifier)
+                let isSetter = modifier.detail?.detail.tokenKind == .identifier("set")
+                return variable.bindings.flatMap(bindingNames).contains {
+                    members.contains(isSetter ? .setter($0) : .getter($0))
+                }
+            default:
+                return false
             }
-            let protocolMethodNames = implementedTypesInDecl(of: node).flatMap { protocols[$0, default: []] }
-            if let funcDecl = grandparent.as(FunctionDeclSyntax.self),
-               protocolMethodNames.contains(.method(funcDecl.name.text)) {
-                return
+        }
+
+        private func protocolMembers(for modifier: DeclModifierSyntax) -> [ProtocolRequirementType] {
+            implementedTypesInDecl(of: modifier).flatMap { protocols[$0, default: []] }
+        }
+
+        private func bindingNames(_ binding: PatternBindingSyntax) -> [String] {
+            let pattern = binding.pattern
+            if let name = pattern.as(IdentifierPatternSyntax.self)?.identifier.text {
+                return [name]
             }
-            if let varDecl = grandparent.as(VariableDeclSyntax.self) {
-                let isSpecificForSetter = node.detail?.detail.tokenKind == .identifier("set")
-                let firstImplementingProtocol = varDecl.bindings
-                    .flatMap { binding in
-                        let pattern = binding.pattern
-                        if let name = pattern.as(IdentifierPatternSyntax.self)?.identifier.text {
-                            return [name]
-                        }
-                        if let tuple = pattern.as(TuplePatternSyntax.self) {
-                            return tuple.elements.compactMap {
-                                $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
-                            }
-                        }
-                        return []
-                    }
-                    .first {
-                        protocolMethodNames.contains(isSpecificForSetter ? .setter($0) : .getter($0))
-                    }
-                if firstImplementingProtocol != nil {
-                    return
+            if let tuple = pattern.as(TuplePatternSyntax.self) {
+                return tuple.elements.compactMap {
+                    $0.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
                 }
             }
-            violations.append(node.positionAfterSkippingLeadingTrivia)
+            return []
         }
 
         private func implementedTypesInDecl(of node: (some SyntaxProtocol)?) -> [String] {

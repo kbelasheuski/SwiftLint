@@ -189,6 +189,16 @@ private extension SwiftLintFile {
             return ifConfigRanges.filter { $0.overlapsOrTouches(positionRange) }
         }
 
+        func hasEnclosingImport(_ path: [String], at position: AbsolutePosition) -> Bool {
+            importPaths.contains { other in
+                let otherPath = other.path
+                guard path.starts(with: otherPath), otherPath != path else { return false }
+                let current = ranges(for: position)
+                let otherRanges = ranges(for: other.position)
+                return current.isEmpty || current.contains(where: otherRanges.contains)
+            }
+        }
+
         var violationPositions = Set<AbsolutePosition>()
         var seen = Set<ImportPathUsage>()
 
@@ -225,16 +235,7 @@ private extension SwiftLintFile {
         for `import` in importPaths where !`import`.hasAttributes && !explicitSystemModules.contains(`import`.path) {
             let path = `import`.path
             let position = `import`.position
-            let violation = importPaths.contains { other in
-                let otherPath = other.path
-                guard path.starts(with: otherPath), otherPath != path else { return false }
-                let rangesForPosition = ranges(for: position)
-                let otherRangesForPosition = ranges(for: other.position)
-                let intersects = rangesForPosition.contains { range in
-                    otherRangesForPosition.contains(range)
-                }
-                return intersects || rangesForPosition.isEmpty
-            }
+            let violation = hasEnclosingImport(path, at: position)
             if violation {
                 violationPositions.insert(position)
             }

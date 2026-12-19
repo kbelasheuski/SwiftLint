@@ -92,11 +92,7 @@ internal extension Configuration.FileGraph.FilePath {
             }
 
             // Handle wrong data
-            guard
-                taskResult.2 == nil, // No error
-                (taskResult.1 as? HTTPURLResponse)?.statusCode == 200,
-                let configStr = (taskResult.0.flatMap { String(data: $0, encoding: .utf8) })
-            else {
+            guard let configStr = decodedConfiguration(from: taskResult) else {
                 return try handleWrongData(
                     urlString: urlString,
                     cachedFilePath: cachedFilePath,
@@ -116,6 +112,13 @@ internal extension Configuration.FileGraph.FilePath {
         // Handle success
         self = .existing(path: filePath.filepath)
         return filePath.filepath
+    }
+
+    private func decodedConfiguration(from result: (Data?, URLResponse?, (any Error)?)) -> String? {
+        guard result.2 == nil, (result.1 as? HTTPURLResponse)?.statusCode == 200, let data = result.0 else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     private mutating func handleWrongData(

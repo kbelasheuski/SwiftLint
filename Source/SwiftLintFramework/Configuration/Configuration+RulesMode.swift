@@ -69,31 +69,29 @@ public extension Configuration {
             } else {
                 warnAboutDuplicates(in: disabledRules)
 
-                let effectiveOptInRules: [String]
-                if optInRules.contains(RuleIdentifier.all.stringRepresentation) {
-                    let allOptInRules = RuleRegistry.shared.list.list.compactMap { ruleID, ruleType in
-                        ruleType is any OptInRule.Type && !(ruleType is any AnalyzerRule.Type) ? ruleID : nil
-                    }
-                    effectiveOptInRules = Array(Set(allOptInRules + optInRules))
-                } else {
-                    effectiveOptInRules = optInRules
-                }
-
-                let effectiveAnalyzerRules: [String]
-                if analyzerRules.contains(RuleIdentifier.all.stringRepresentation) {
-                    let allAnalyzerRules = RuleRegistry.shared.list.list.compactMap { ruleID, ruleType in
-                        ruleType is any AnalyzerRule.Type ? ruleID : nil
-                    }
-                    effectiveAnalyzerRules = allAnalyzerRules
-                } else {
-                    effectiveAnalyzerRules = analyzerRules
-                }
+                let effectiveOptInRules = Self.expandedOptInRules(optInRules)
+                let effectiveAnalyzerRules = Self.expandedAnalyzerRules(analyzerRules)
 
                 warnAboutDuplicates(in: effectiveOptInRules + effectiveAnalyzerRules)
                 self = .defaultConfiguration(
                     disabled: Set(disabledRules), optIn: Set(effectiveOptInRules + effectiveAnalyzerRules)
                 )
             }
+        }
+
+        private static func expandedAnalyzerRules(_ analyzerRules: [String]) -> [String] {
+            guard analyzerRules.contains(RuleIdentifier.all.stringRepresentation) else { return analyzerRules }
+            return RuleRegistry.shared.list.list.compactMap { ruleID, ruleType in
+                ruleType is any AnalyzerRule.Type ? ruleID : nil
+            }
+        }
+
+        private static func expandedOptInRules(_ optInRules: [String]) -> [String] {
+            guard optInRules.contains(RuleIdentifier.all.stringRepresentation) else { return optInRules }
+            let available = RuleRegistry.shared.list.list.compactMap { ruleID, ruleType in
+                ruleType is any OptInRule.Type && !(ruleType is any AnalyzerRule.Type) ? ruleID : nil
+            }
+            return Array(Set(available + optInRules))
         }
 
         internal func applied(aliasResolver: (String) -> String) -> Self {

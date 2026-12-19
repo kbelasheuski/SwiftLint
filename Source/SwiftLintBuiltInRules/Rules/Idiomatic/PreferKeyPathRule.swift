@@ -130,9 +130,7 @@ private extension PreferKeyPathRule {
                   let closure = node.trailingClosure,
                   !isDisabled(atStartPositionOf: closure),
                   !closure.isInvalid(restrictToStandardFunctions: configuration.restrictToStandardFunctions),
-                  let expr = closure.onlyExprStmt,
-                  expr.accesses(identifier: closure.onlyParameter) == true,
-                  let replacement = expr.asKeyPath(ignoreIdentityClosures: configuration.ignoreIdentityClosures),
+                  let replacement = closure.keyPathReplacement(ignoringIdentity: configuration.ignoreIdentityClosures),
                   let calleeName = node.calleeName else {
                 return super.visit(node)
             }
@@ -221,6 +219,11 @@ private extension ClosureExprSyntax {
             return call.additionalTrailingClosures.isNotEmpty || restrictToStandardFunctions && !call.isStandardFunction
         }
         return false
+    }
+
+    func keyPathReplacement(ignoringIdentity: Bool) -> ExprSyntax? {
+        guard let expr = onlyExprStmt, expr.accesses(identifier: onlyParameter) == true else { return nil }
+        return expr.asKeyPath(ignoreIdentityClosures: ignoringIdentity)
     }
 }
 

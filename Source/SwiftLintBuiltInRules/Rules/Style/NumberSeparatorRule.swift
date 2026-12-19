@@ -110,18 +110,14 @@ private extension NumberSeparatorValidator {
         }
 
         let exponential = CharacterSet(charactersIn: "eE")
-        guard case let exponentialComponents = content.components(separatedBy: exponential),
-              let nonExponential = exponentialComponents.first else {
+        let exponentialComponents = content.components(separatedBy: exponential)
+        guard let nonExponential = exponentialComponents.first else {
             return nil
         }
 
         let components = nonExponential.components(separatedBy: ".")
 
-        var validFraction = true
-        var expectedFraction: String?
-        if components.count == 2, let fractionSubstring = components.last {
-            (validFraction, expectedFraction) = isValid(number: fractionSubstring, isFraction: true)
-        }
+        let (validFraction, expectedFraction) = validateFraction(in: components)
 
         guard let integerSubstring = components.first,
               case let (valid, expected) = isValid(number: integerSubstring, isFraction: false),
@@ -130,20 +126,31 @@ private extension NumberSeparatorValidator {
             return nil
         }
 
-        var corrected = expected
-        if let fraction = expectedFraction {
-            corrected += "." + fraction
-        }
-
-        if exponentialComponents.count == 2, let exponential = exponentialComponents.last {
-            let exponentialSymbol = content.contains("e") ? "e" : "E"
-            corrected += exponentialSymbol + exponential
-        }
+        let corrected = correctedNumber(integer: expected, fraction: expectedFraction,
+                                        exponent: exponentialComponents, original: content)
 
         if content.contains("_") {
             return .misplacedSeparator(position: token.positionAfterSkippingLeadingTrivia, correction: corrected)
         }
         return .missingSeparator(position: token.positionAfterSkippingLeadingTrivia, correction: corrected)
+    }
+
+    private func validateFraction(in components: [String]) -> (Bool, String?) {
+        guard components.count == 2, let digits = components.last else { return (true, nil) }
+        return isValid(number: digits, isFraction: true)
+    }
+
+    private func correctedNumber(integer: String, fraction: String?, exponent: [String], original: String) -> String {
+        var corrected = integer
+        if let fraction {
+            corrected += "." + fraction
+        }
+
+        if exponent.count == 2, let exponential = exponent.last {
+            let exponentialSymbol = original.contains("e") ? "e" : "E"
+            corrected += exponentialSymbol + exponential
+        }
+        return corrected
     }
 
     private func isDecimal(number: String) -> Bool {

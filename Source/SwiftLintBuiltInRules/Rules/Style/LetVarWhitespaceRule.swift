@@ -226,23 +226,19 @@ private extension LetVarWhitespaceRule {
 
         private func collectViolations<List: SyntaxCollection>(from members: List,
                                                                using unwrap: (List.Element) -> any SyntaxProtocol) {
-            for member in members {
-                guard case let item = unwrap(member),
-                      !item.is(MacroExpansionDeclSyntax.self),
-                      !item.is(MacroExpansionExprSyntax.self),
-                      let index = members.index(of: member),
-                      case let nextIndex = members.index(after: index),
-                      nextIndex != members.endIndex,
-                      case let nextItem = unwrap(members[members.index(after: index)]),
-                      !nextItem.is(MacroExpansionDeclSyntax.self),
-                      !nextItem.is(MacroExpansionExprSyntax.self) else {
-                    continue
-                }
+            for (current, next) in zip(members, members.dropFirst()) {
+                let item = unwrap(current)
+                let nextItem = unwrap(next)
+                guard !isMacroExpansion(item), !isMacroExpansion(nextItem) else { continue }
                 if item.kind != nextItem.kind, item.kind == .variableDecl || nextItem.kind == .variableDecl,
                    !(item.trailingTrivia + nextItem.leadingTrivia).containsAtLeastTwoNewlines {
                     violations.append(nextItem.positionAfterSkippingLeadingTrivia)
                 }
             }
+        }
+
+        private func isMacroExpansion(_ item: any SyntaxProtocol) -> Bool {
+            item.kind == .macroExpansionDecl || item.kind == .macroExpansionExpr
         }
     }
 }
